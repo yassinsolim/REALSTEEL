@@ -325,6 +325,38 @@ return function(): (number, { string })
 		check("nothing lands while combat is off", d.hp == FightConfig.MaxHp and d.state == State.Idle)
 	end
 
+	-- Two punches within a couple of frames are a grab, so a bot that changes its mind between them must not press both.
+	do
+		local meant, slipped = 0, 0
+		for seed = 1, 60 do
+			local a, b = pair(-3, 3)
+			local inputA, inputB = FightSim.newInput(), FightSim.newInput()
+			local options: FightSim.Options = { training = false, rounds = true, combat = true }
+			local tick = seed * 7919 + 13
+			local lastGrab = -math.huge
+			for frame = 1, rules.roundSeconds * FightConfig.SimHz do
+				BotBrain.input(tick + frame, a, b, inputA, HARD, 1)
+				BotBrain.input(tick + frame, b, a, inputB, HARD, 2)
+				local grabbing = a.state == State.Grab
+				FightSim.step(a, b, inputA, inputB, options)
+				if inputA.grab then
+					lastGrab = frame
+				end
+				if a.state == State.Grab and not grabbing then
+					if frame - lastGrab <= FightConfig.InputBufferFrames then
+						meant += 1
+					else
+						slipped += 1
+					end
+				end
+				if a.state == State.KO or b.state == State.KO then
+					break
+				end
+			end
+		end
+		check("a bot only grabs when it means to", slipped == 0, `{slipped} by accident, {meant} meant`)
+	end
+
 	-- The bot is a pure function of its arguments.
 	do
 		local function run(): { string }
