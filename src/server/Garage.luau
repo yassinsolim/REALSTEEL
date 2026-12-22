@@ -18,6 +18,24 @@ local SAVE_VERSION = 1
 local REQUEST_COOLDOWN = 0.1
 local SAVE_DELAY = 15
 local LOAD_ATTEMPTS = 3
+-- A garage that could not be read is tried again this long after the last attempt.
+local RELOAD_DELAY = 15
+-- What a request may set, and what is saved.
+local FIELDS = {
+	"chassis",
+	"arms",
+	"core",
+	"legs",
+	"armor",
+	"accent",
+	"finish",
+	"crest",
+	"body",
+	"glow",
+	"trail",
+	"impact",
+	"title",
+}
 
 type Profile = {
 	choice: Loadout.Choice,
@@ -25,8 +43,13 @@ type Profile = {
 	-- Changed since the last save, and when it was last written.
 	dirty: boolean,
 	lastSave: number,
-	-- False until the stored profile has been read (or given up on), so a player's early choices are not overwritten.
+	-- False until the stored garage has been read. Until then nothing is saved, so a garage that could not be read is never
+	-- written over with the stock one.
 	loaded: boolean,
+	loading: boolean,
+	nextLoad: number,
+	-- What the player picked before the stored garage was read: those fields win over it, the rest comes from it.
+	early: { [string]: number },
 }
 
 export type Garage = {
@@ -149,27 +172,36 @@ function Garage.new(onChange: (player: Player) -> (), options: Options?): Garage
 
 	local function loadProfile(player: Player, profile: Profile)
 		local current = store
-		if current ~= nil then
-			for attempt = 1, LOAD_ATTEMPTS do
-				local ok, data = pcall(function()
-					return current:GetAsync("u" .. player.UserId)
-				end)
-				if ok then
-					if type(data) == "table" and profiles[player] == profile and not profile.dirty then
-						-- Whatever the player picked before the save arrived wins; otherwise the saved profile does.
-						profile.choice = Loadout.sanitize(data)
-						profile.look = Looks.sanitize(data)
-						publish(player, profile)
+		if current == nil then
+			profile.loaded = true
+			onChange(player)
+			return
+		end
+		profile.loading = true
+		for attempt = 1, LOAD_ATTEMPTS do
+			local ok, data = pcall(function()
+				return current:GetAsync("u" .. player.UserId)
+			end)
+			if ok then
+				profile.loaded = true
+				if type(data) == "table" and profiles[player] == profile then
+					local merged: { [string]: unknown } = table.clone(data :: any)
+					for key, value in profile.early do
+						merged[key] = value
 					end
-					break
+					profile.choice = Loadout.sanitize(merged)
+					profile.look = Looks.sanitize(merged)
+					publish(player, profile)
 				end
-				warnOnce(tostring(data))
-				if attempt < LOAD_ATTEMPTS then
-					task.wait(2 * attempt)
-				end
+				break
+			end
+			warnOnce(tostring(data))
+			if attempt < LOAD_ATTEMPTS then
+				task.wait(2 * attempt)
 			end
 		end
-		profile.loaded = true
+		profile.loading = false
+		profile.nextLoad = os.clock() + RELOAD_DELAY
 		if profiles[player] == profile then
 			onChange(player)
 		end
@@ -194,26 +226,13 @@ function Garage.new(onChange: (player: Player) -> (), options: Options?): Garage
 		-- Fields the client leaves out keep what the profile has.
 		local source = payload :: { [string]: unknown }
 		local merged: { [string]: unknown } = table.clone(toSaved(profile) :: any)
-		for _, key in
-			{
-				"chassis",
-				"arms",
-				"core",
-				"legs",
-				"armor",
-				"accent",
-				"finish",
-				"crest",
-				"body",
-				"glow",
-				"trail",
-				"impact",
-				"title",
-			}
-		do
+		for _, key in FIELDS do
 			local value = numberField(source, key)
 			if value ~= nil then
 				merged[key] = value
+				if not profile.loaded then
+					profile.early[key] = value
+				end
 			end
 		end
 		profile.choice = Loadout.sanitize(merged)
@@ -224,13 +243,17 @@ function Garage.new(onChange: (player: Player) -> (), options: Options?): Garage
 	end
 	local connection = remote.OnServerEvent:Connect(handle)
 
-	-- Written in the background so a busy store never holds up a match.
+	-- Written in the background so a busy store never holds up a match, and read there again after a read that failed.
 	task.spawn(function()
 		while running do
 			task.wait(5)
 			local now = os.clock()
 			for player, profile in profiles do
-				if profile.dirty and now - profile.lastSave >= SAVE_DELAY then
+				if not profile.loaded then
+					if not profile.loading and now >= profile.nextLoad then
+						task.spawn(loadProfile, player, profile)
+					end
+				elseif profile.dirty and now - profile.lastSave >= SAVE_DELAY then
 					save(player, profile)
 				end
 			end
@@ -252,6 +275,9 @@ function Garage.new(onChange: (player: Player) -> (), options: Options?): Garage
 				dirty = false,
 				lastSave = 0,
 				loaded = false,
+				loading = false,
+				nextLoad = 0,
+				early = {},
 			}
 			profiles[player] = profile
 			publish(player, profile)

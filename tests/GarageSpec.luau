@@ -221,19 +221,13 @@ return function(): (number, { string })
 			panel.step(clock)
 			check("the first pick is sent in the next frame", #sent == 1)
 			local first = sent[1]
-			check(
-				"the whole garage is sent, not a part",
-				first ~= nil
-					and first.chassis == 1
-					and first.arms == 2
-					and first.core == 1
-					and first.legs == 1
-					and first.armor == 1
-					and first.accent == 1
-					and first.finish == 1
-					and first.crest == 1
-					and first.body == 1
-			)
+			local fields = 0
+			if first ~= nil then
+				for _ in first do
+					fields += 1
+				end
+			end
+			check("only what was picked is sent", first ~= nil and first.arms == 2 and fields == 1, fields)
 			clock += 0.1
 			panel.step(clock)
 			check("it is not sent again straight away", #sent == 1, #sent)
@@ -265,7 +259,21 @@ return function(): (number, { string })
 				#sent == before + 1 and last ~= nil and last.chassis == 4,
 				#sent - before
 			)
-			check("the chassis pick kept the module", last ~= nil and last.arms == 2)
+			check("without the settled module", last ~= nil and last.arms == nil)
+
+			-- The saved garage arrives late, with the pick on it: the panel follows the rest of it.
+			owner:SetAttribute("GarageLoadout", Loadout.encode({ chassis = 4, arms = 3, core = 2, legs = 3 }))
+			clock += FRAME
+			panel.step(clock)
+			clock += 1
+			panel.step(clock)
+			check(
+				"a saved garage that arrives late is shown under the pick",
+				(panel.current()) == Loadout.encode({ chassis = 4, arms = 3, core = 2, legs = 3 })
+			)
+			owner:SetAttribute("GarageLoadout", Loadout.encode({ chassis = 4, arms = 2, core = 1, legs = 1 }))
+			clock += FRAME
+			panel.step(clock)
 
 			-- Choosing what is already chosen does nothing.
 			owner:SetAttribute("GarageLoadout", (panel.current()))

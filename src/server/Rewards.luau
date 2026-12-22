@@ -275,6 +275,44 @@ function Rewards.new(wallet: Wallet.Wallet): Rewards
 		push(player)
 	end
 
+	-- Counts a finished match toward the player's contracts for the day it ended on.
+	local function countMatch(player: Player, event: Contracts.Event, day: number)
+		local view = wallet.view(player)
+		if view == nil then
+			return
+		end
+		local before = contractsFor(player, view, day)
+		local result = Contracts.record(before, event)
+		local changed = result.coins > 0 or result.state.bonus ~= before.bonus
+		for index, count in result.state.progress do
+			if count ~= before.progress[index] then
+				changed = true
+			end
+		end
+		if not changed then
+			return
+		end
+		wallet.apply(player, { coins = result.coins, state = { contracts = result.state } })
+		for _, contract in result.completed do
+			notice(player, `CONTRACT DONE  ·  {string.upper(contract.text)}  ·  +{contract.coins} COINS`)
+		end
+		if result.bonus then
+			notice(player, `ALL CONTRACTS DONE  ·  +{Contracts.Bonus} COINS`)
+		end
+	end
+
+	-- Matches that ended before the player's wallet was read, counted as soon as it is.
+	local early: { [Player]: { { event: Contracts.Event, day: number } } } = {}
+	wallet.watch(function(player: Player)
+		local matches = early[player]
+		if matches ~= nil and wallet.ready(player) then
+			early[player] = nil
+			for _, match in matches do
+				countMatch(player, match.event, match.day)
+			end
+		end
+	end)
+
 	return {
 		add = function(player: Player)
 			task.spawn(checkPolicy, player)
@@ -286,32 +324,20 @@ function Rewards.new(wallet: Wallet.Wallet): Rewards
 			lastOpen[player] = nil
 			lastDay[player] = nil
 			pushQueued[player] = nil
+			early[player] = nil
 		end,
 		matchEnded = function(mode: string, level: number, owners: { [number]: Player? }, winner: number)
 			local day = today()
 			for seat = 1, 2 do
 				local player = owners[seat]
-				local view = if player ~= nil then wallet.view(player) else nil
-				if player ~= nil and view ~= nil and wallet.ready(player) then
-					local before = contractsFor(player, view, day)
-					local result = Contracts.record(before, { mode = mode, level = level, won = seat == winner })
-					local changed = result.coins > 0 or result.state.bonus ~= before.bonus
-					for index, count in result.state.progress do
-						if count ~= before.progress[index] then
-							changed = true
-						end
-					end
-					if changed then
-						wallet.apply(player, { coins = result.coins, state = { contracts = result.state } })
-						for _, contract in result.completed do
-							notice(
-								player,
-								`CONTRACT DONE  ·  {string.upper(contract.text)}  ·  +{contract.coins} COINS`
-							)
-						end
-						if result.bonus then
-							notice(player, `ALL CONTRACTS DONE  ·  +{Contracts.Bonus} COINS`)
-						end
+				if player ~= nil and wallet.view(player) ~= nil then
+					local event = { mode = mode, level = level, won = seat == winner }
+					if wallet.ready(player) then
+						countMatch(player, event, day)
+					else
+						local matches = early[player] or {}
+						table.insert(matches, { event = event, day = day })
+						early[player] = matches
 					end
 				end
 			end
