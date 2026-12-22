@@ -300,6 +300,22 @@ return function(): (number, { string })
 		MatchFlow.step(drawn, c, d)
 		flowFrames(drawn, c, d, rules.roundEndFrames)
 		check("a drawn round is replayed under the same number", drawn.phase == Phase.Intro and drawn.round == 1)
+
+		-- When walking out of a 1v1 loses it.
+		local fresh = inFight()
+		check(
+			"leaving at the very start counts for nothing",
+			not MatchFlow.forfeitCounts(fresh.phase, 0, fresh.result)
+				and not MatchFlow.forfeitCounts(Phase.Intro, 10_000, MatchFlow.Result.None)
+		)
+		check(
+			"leaving a fight that is under way loses it",
+			MatchFlow.forfeitCounts(fresh.phase, 10 * FightConfig.SimHz, fresh.result)
+		)
+		check(
+			"and so does leaving between rounds, after a drawn one too",
+			MatchFlow.forfeitCounts(drawn.phase, drawn.phaseFrame, drawn.result)
+		)
 	end
 
 	-- FightSim cooperates with the flow.

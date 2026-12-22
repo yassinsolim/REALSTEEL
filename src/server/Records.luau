@@ -141,7 +141,7 @@ local function open(name: string, ordered: boolean): any
 end
 
 local function shortName(name: string): string
-	return string.upper(string.sub(name, 1, NAME_LENGTH))
+	return Standings.shortName(name, NAME_LENGTH)
 end
 
 function Records.new(state: Instance, options: Options?): Records

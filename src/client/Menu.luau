@@ -6,6 +6,7 @@
 -- rings react through the attributes the server sets (see Rings on the server).
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -23,6 +24,8 @@ export type Info = {
 	versus: boolean,
 	-- Whether the server would take a rematch now, and who is next in line for the player's ring ("" for nobody).
 	rematchOpen: boolean,
+	-- The UserId of the player who has asked for a rematch the other has yet to agree to, or 0.
+	rematchBy: number,
 	nextUp: string,
 	-- Whether the player is in line, which shows the LEAVE THE LINE entry.
 	queued: boolean,
@@ -484,7 +487,7 @@ function Menu.new(
 		closeMain()
 		openScreen("cases")
 	end)
-	local leaveEntry = addEntry(main, 13, "LEAVE THE LINE", "", MUTED, pick("leave", nil))
+	local leaveEntry = addEntry(main, 13, "LEAVE THE LINE", "", MUTED, pick("unqueue", nil))
 	leaveEntry.button.Visible = false
 	local hint = label(
 		main.frame,
@@ -746,7 +749,9 @@ function Menu.new(
 				if view.phase == MatchFlow.Phase.MatchEnd and view.phaseFrame >= RESULT_DELAY_FRAMES then
 					local mine = if info.slot == 1 then view.winsA else view.winsB
 					local theirs = if info.slot == 1 then view.winsB else view.winsA
-					local key = `{mine}:{theirs}:{info.versus}:{view.botLevel}:{info.rematchOpen}:{info.nextUp}`
+					local open = info.rematchOpen
+					local asked = info.rematchBy == Players.LocalPlayer.UserId
+					local key = `{mine}:{theirs}:{info.versus}:{view.botLevel}:{open}:{info.rematchBy}:{info.nextUp}`
 					if shown ~= result or resultKey ~= key then
 						resultKey = key
 						result.title.Text = if mine > theirs
@@ -761,10 +766,12 @@ function Menu.new(
 						local against = if info.versus
 							then "VERSUS"
 							else `VS BOT  ·  {BotBrain.Levels[math.clamp(view.botLevel, 1, BotBrain.LevelCount)].name}`
-						result.subtitle.Text = if info.nextUp ~= "" and not info.rematchOpen
+						result.subtitle.Text = if info.nextUp ~= "" and not open
 							then `{against}  ·  NEXT UP {info.nextUp}`
+							elseif asked then `{against}  ·  WAITING FOR YOUR RIVAL`
+							elseif info.rematchBy ~= 0 then `{against}  ·  YOUR RIVAL WANTS A REMATCH`
 							else against
-						rematchEntry.button.Visible = info.rematchOpen
+						rematchEntry.button.Visible = open and not asked
 						-- The entries changed, so restart the transition.
 						shown = nil
 						show(result)
