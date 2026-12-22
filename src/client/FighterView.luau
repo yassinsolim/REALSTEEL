@@ -31,7 +31,6 @@ export type View = {
 	offsetZ: number,
 	lastX: number,
 	lastZ: number,
-	lastHp: number,
 	lastTime: number,
 	ready: boolean,
 	-- Whether the robot is drawn as a southpaw, which swaps which limb performs each move.
@@ -42,7 +41,8 @@ export type View = {
 
 local FighterView = {}
 
--- Normal movement never exceeds this speed, so a bigger jump in simulation position is a rollback correction.
+-- Normal movement never exceeds this speed, so a bigger jump in simulation position is a rollback correction, or a new
+-- round putting the fighter back on its mark.
 local SMOOTH_SPEED = 20
 local SMOOTH_TIME = 0.09
 local DEFAULT_ACCENT = Color3.fromRGB(70, 140, 255)
@@ -75,12 +75,16 @@ function FighterView.new(model: Model, robot: Robot, origin: Vector3?): View
 		offsetZ = 0,
 		lastX = 0,
 		lastZ = 0,
-		lastHp = 0,
 		lastTime = 0,
 		ready = false,
 		mirror = false,
 		head = nil,
 	}
+end
+
+-- Whether the fighter stands exactly where every round starts (see FightSim.reset).
+local function onMark(fighter: FightSim.Fighter): boolean
+	return fighter.z == 0 and math.abs(fighter.x) == FightConfig.StartHalfDistance
 end
 
 -- Returns the time since the last render frame.
@@ -89,16 +93,16 @@ local function updateDrawPosition(view: View, fighter: FightSim.Fighter, now: nu
 	view.lastTime = now
 
 	if view.ready then
-		if view.lastHp <= 0 and fighter.hp > 0 then
-			-- A new round teleports fighters to their marks; do not glide.
-			view.offsetX = 0
-			view.offsetZ = 0
-		else
-			local jumpX = fighter.x - view.lastX
-			local jumpZ = fighter.z - view.lastZ
-			local jump = math.sqrt(jumpX * jumpX + jumpZ * jumpZ)
-			local bound = SMOOTH_SPEED * renderDelta + 0.05
-			if jump > bound then
+		local jumpX = fighter.x - view.lastX
+		local jumpZ = fighter.z - view.lastZ
+		local jump = math.sqrt(jumpX * jumpX + jumpZ * jumpZ)
+		local bound = SMOOTH_SPEED * renderDelta + 0.05
+		if jump > bound then
+			if onMark(fighter) then
+				-- A new round teleports both fighters to their marks, however the last one ended; do not glide.
+				view.offsetX = 0
+				view.offsetZ = 0
+			else
 				local excess = (jump - bound) / jump
 				view.offsetX -= jumpX * excess
 				view.offsetZ -= jumpZ * excess
@@ -111,7 +115,6 @@ local function updateDrawPosition(view: View, fighter: FightSim.Fighter, now: nu
 	view.offsetZ *= decay
 	view.lastX = fighter.x
 	view.lastZ = fighter.z
-	view.lastHp = fighter.hp
 	view.ready = true
 	view.drawX = fighter.x + view.offsetX
 	view.drawZ = fighter.z + view.offsetZ
