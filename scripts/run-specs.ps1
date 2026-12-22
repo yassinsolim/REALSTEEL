@@ -1,13 +1,14 @@
 param(
     [string]$Luau = '',
-    [string[]]$Specs = @('FightSimSpec', 'BotSpec', 'LoadoutSpec', 'QueueSpec', 'LayoutSpec', 'PadSpec', 'StandingsSpec', 'HoistSpec', 'CasesSpec', 'RewardsSpec')
+    [string[]]$Specs = @('FightSimSpec', 'BotSpec', 'LoadoutSpec', 'QueueSpec', 'LayoutSpec', 'PadSpec', 'StandingsSpec', 'HoistSpec', 'CasesSpec', 'RewardsSpec', 'WalletSpec', 'GarageServerSpec', 'RecordsSpec', 'RewardsServerSpec', 'RingsSpec')
 )
 
-# Runs the pure specs (the ones that need no Roblox types) without Studio. It bundles the shared modules that have no
-# Roblox dependencies together with the specs into one file under build/ and runs it with the standalone Luau
-# interpreter, which is not part of rokit.toml: download luau-windows.zip from https://github.com/luau-lang/luau/releases,
-# unzip it, and pass the path to luau.exe with -Luau (or put it on PATH). The bundle stands in just enough of Vector3 and
-# CFrame for FoundryLayout and LayoutSpec; RobotSpec needs the real ones, so it only runs in Studio.
+# Runs the specs that need no Studio: the pure ones and those of the server modules. It bundles the modules together with
+# the specs into one file under build/ and runs it with the standalone Luau interpreter, which is not part of rokit.toml:
+# download luau-windows.zip from https://github.com/luau-lang/luau/releases, unzip it, and pass the path to luau.exe with
+# -Luau (or put it on PATH). The server modules run on scripts/roblox-stub.luau, which stands in for instances and
+# simulates time; the bundle also stands in just enough of Vector3 and CFrame for FoundryLayout and LayoutSpec. RobotSpec
+# and GarageSpec (the panel) need the real ones, so they only run in Studio.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -20,11 +21,15 @@ if (-not $Luau) {
     $Luau = $found.Source
 }
 
+$shared = 'FightConfig', 'FightSim', 'MatchFlow', 'Loadout', 'Looks', 'Shop', 'BotBrain', 'FrameData', 'InputSetup', 'Simulation', 'RingQueue', 'FoundryLayout', 'PadRules', 'Standings', 'Hoist', 'Cases', 'DailyRewards', 'Contracts'
+$server = 'Wallet', 'Garage', 'Records', 'Rewards', 'Ring', 'Rings'
 $builder = New-Object System.Text.StringBuilder
 [void]$builder.AppendLine('local __modules = {}')
 [void]$builder.AppendLine('local __loaded = {}')
 [void]$builder.AppendLine('local function load(name) if __loaded[name] == nil then __loaded[name] = __modules[name]() end return __loaded[name] end')
-[void]$builder.AppendLine('local game = { GetService = function() return {} end }')
+[void]$builder.AppendLine("local __sharedNames = { `"$($shared -join '", "')`" }")
+[void]$builder.AppendLine("local __serverNames = { `"$($server -join '", "')`" }")
+[void]$builder.AppendLine([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'roblox-stub.luau')))
 # Just enough of Vector3, CFrame and Vector2 for FoundryLayout and LayoutSpec: positions, sums, scaling, length, direction, dot
 # products, and frames that only know where they are and which way they look.
 [void]$builder.AppendLine(@'
@@ -92,10 +97,14 @@ local Vector2 = {
 	end,
 }
 '@)
-foreach ($name in 'FightConfig', 'FightSim', 'MatchFlow', 'Loadout', 'Looks', 'Shop', 'BotBrain', 'FrameData', 'RingQueue', 'FoundryLayout', 'PadRules', 'Standings', 'Hoist', 'Cases', 'DailyRewards', 'Contracts') {
-    $source = [System.IO.File]::ReadAllText((Join-Path $root "src\shared\$name.luau"))
-    # The modules require each other through script.Parent, and export their types; neither exists outside Roblox.
-    $source = $source -replace 'require\(script\.Parent\.(\w+)\)', 'load("$1")'
+# Ring and Rings only need WorldBuilder's types: the hall itself is not built.
+[void]$builder.AppendLine('__modules.WorldBuilder = function() return {} end')
+$paths = @($shared | ForEach-Object { "src\shared\$_.luau" }) + @($server | ForEach-Object { "src\server\$_.luau" })
+foreach ($path in $paths) {
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($path)
+    $source = [System.IO.File]::ReadAllText((Join-Path $root $path))
+    # The modules require each other by where they are, and export their types; neither exists outside Roblox.
+    $source = $source -replace 'require\((?:script\.Parent|ReplicatedStorage\.Shared)\.(\w+)\)', 'load("$1")'
     $source = $source -replace '(?m)^export type', 'type'
     [void]$builder.AppendLine("__modules.$name = function()")
     [void]$builder.AppendLine($source)
@@ -119,8 +128,11 @@ foreach ($name in $Specs) {
 [void]$builder.AppendLine(@'
 }
 for _, name in names do
-	local run = __specs[name]()
-	local passed, failures = run()
+	-- Every spec gets fresh modules, so nothing one of them changed reaches the next.
+	table.clear(__loaded)
+	local passed, failures = __run(function()
+		return __specs[name]()()
+	end)
 	print(string.format("%-14s %3d passed, %d failed", name, passed, #failures))
 	for _, failure in failures do
 		print("  FAIL " .. failure)
