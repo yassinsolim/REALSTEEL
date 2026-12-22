@@ -29,10 +29,10 @@ type ButtonSpec = {
 
 local TouchControls = {}
 
--- Drag distance in pixels for full stick deflection, and the fraction of it ignored as a dead zone.
+-- Drag distance in pixels for full stick deflection. The fight itself ignores a stick near its middle (see
+-- InputSetup.deadZone).
 local STICK_AREA_WIDTH = 240
 local STICK_RADIUS = 60
-local DEAD_ZONE = 0.2
 local BUTTON_SIZE = 68
 local SMALL_SIZE = 56
 local BUTTON_GAP = 10
@@ -62,7 +62,10 @@ local function round(instance: GuiObject)
 	corner.Parent = instance
 end
 
-local function createStick(parent: Instance, binding: InputBinding): (Frame, () -> ())
+-- The controls below come with a function that lets go of them. It does nothing while nobody holds them, so it can be
+-- called on every frame.
+
+local function createStick(parent: Instance, binding: InputBinding): () -> ()
 	local area = Instance.new("Frame")
 	area.Name = "Stick"
 	area.Size = UDim2.fromOffset(STICK_AREA_WIDTH, 230)
@@ -103,12 +106,14 @@ local function createStick(parent: Instance, binding: InputBinding): (Frame, () 
 			delta = delta.Unit
 		end
 		-- Screen y grows downward; forward is up.
-		local output = if delta.Magnitude < DEAD_ZONE then Vector2.zero else Vector2.new(delta.X, -delta.Y)
-		binding:Fire(output)
+		binding:Fire(Vector2.new(delta.X, -delta.Y))
 		knob.Position = UDim2.new(0.5, delta.X * 45, 0.5, delta.Y * 45)
 	end
 
 	local function release()
+		if active == nil then
+			return
+		end
 		active = nil
 		binding:Fire(Vector2.zero)
 		knob.Position = UDim2.fromScale(0.5, 0.5)
@@ -141,7 +146,37 @@ local function createStick(parent: Instance, binding: InputBinding): (Frame, () 
 		end
 	end)
 
-	return area, release
+	return release
+end
+
+-- Fires `binding` for as long as a finger is down on `button`; `show` draws the button pressed or not.
+local function bindHold(button: TextButton, binding: InputBinding, show: ((down: boolean) -> ())?): () -> ()
+	local pressed: InputObject? = nil
+	local function set(input: InputObject?)
+		pressed = input
+		binding:Fire(input ~= nil)
+		if show ~= nil then
+			show(input ~= nil)
+		end
+	end
+	local function release()
+		if pressed ~= nil then
+			set(nil)
+		end
+	end
+
+	button.InputBegan:Connect(function(input: InputObject)
+		if pressed == nil and isPointer(input) then
+			set(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		local current = pressed
+		if current ~= nil and sameInput(input, current) then
+			release()
+		end
+	end)
+	return release
 end
 
 local function createButton(
@@ -152,7 +187,7 @@ local function createButton(
 	position: UDim2,
 	size: number,
 	binding: InputBinding
-): (TextButton, () -> ())
+): () -> ()
 	local button = Instance.new("TextButton")
 	button.Name = name
 	button.Size = UDim2.fromOffset(size, size)
@@ -169,40 +204,13 @@ local function createButton(
 	button.Parent = parent
 	round(button)
 
-	local pressed: InputObject? = nil
-	local function release()
-		pressed = nil
-		binding:Fire(false)
-		button.BackgroundTransparency = 0.45
-	end
-
-	button.InputBegan:Connect(function(input: InputObject)
-		if pressed ~= nil or not isPointer(input) then
-			return
-		end
-		pressed = input
-		binding:Fire(true)
-		button.BackgroundTransparency = 0.1
+	return bindHold(button, binding, function(down: boolean)
+		button.BackgroundTransparency = if down then 0.1 else 0.45
 	end)
-	UserInputService.InputEnded:Connect(function(input: InputObject)
-		local current = pressed
-		if current ~= nil and sameInput(input, current) then
-			release()
-		end
-	end)
-	return button, release
 end
 
--- Training actions only need a short press; the server reads their state on its next frames. One that has to be held
--- (leaving the ring) stays pressed for as long as the finger is down.
-local function createTapButton(
-	parent: Instance,
-	name: string,
-	text: string,
-	order: number,
-	binding: InputBinding,
-	hold: boolean?
-): TextButton
+-- A small button in the training column.
+local function createSmallButton(parent: Instance, name: string, text: string, order: number): TextButton
 	local button = Instance.new("TextButton")
 	button.Name = name
 	button.Size = UDim2.fromOffset(52, 24)
@@ -216,29 +224,16 @@ local function createTapButton(
 	button.Font = Enum.Font.GothamBold
 	button.TextSize = 11
 	button.Parent = parent
-	if hold then
-		local pressed: InputObject? = nil
-		button.InputBegan:Connect(function(input: InputObject)
-			if pressed == nil and isPointer(input) then
-				pressed = input
-				binding:Fire(true)
-			end
-		end)
-		UserInputService.InputEnded:Connect(function(input: InputObject)
-			local current = pressed
-			if current ~= nil and sameInput(input, current) then
-				pressed = nil
-				binding:Fire(false)
-			end
-		end)
-		return button
-	end
+	return button
+end
+
+-- Training actions only need a short press; the server reads their state on its next frames.
+local function bindTap(button: TextButton, binding: InputBinding)
 	button.Activated:Connect(function()
 		binding:Fire(true)
 		task.wait(0.15)
 		binding:Fire(false)
 	end)
-	return button
 end
 
 function TouchControls.new(gui: ScreenGui, scripted: InputSetup.Scripted): TouchControls
@@ -249,7 +244,7 @@ function TouchControls.new(gui: ScreenGui, scripted: InputSetup.Scripted): Touch
 	root.Visible = false
 	root.Parent = gui
 
-	local _, releaseStick = createStick(root, scripted.move)
+	local releaseStick = createStick(root, scripted.move)
 
 	local cluster = Instance.new("Frame")
 	cluster.Name = "Buttons"
@@ -325,9 +320,10 @@ function TouchControls.new(gui: ScreenGui, scripted: InputSetup.Scripted): Touch
 		},
 	}
 	for _, spec in specs do
-		local _, release =
+		table.insert(
+			releases,
 			createButton(cluster, spec.name, spec.text, spec.color, spec.position, spec.size, spec.binding)
-		table.insert(releases, release)
+		)
 	end
 
 	-- A column at the left edge, under the health bar and clear of the fighters and the stick.
@@ -337,20 +333,31 @@ function TouchControls.new(gui: ScreenGui, scripted: InputSetup.Scripted): Touch
 	training.Position = UDim2.fromOffset(MARGIN, 88)
 	training.BackgroundTransparency = 1
 	training.Parent = root
-	local modeButton = createTapButton(training, "Toggle", "LEAVE", 1, scripted.toggle, true)
-	local nextButton = createTapButton(training, "Next", "DUMMY", 2, scripted.next)
-	local resetButton = createTapButton(training, "Reset", "RESET", 3, scripted.reset)
+	local modeButton = createSmallButton(training, "Toggle", "LEAVE", 1)
+	-- Leaving the ring has to be held.
+	local releaseMode = bindHold(modeButton, scripted.toggle)
+	table.insert(releases, releaseMode)
+	local nextButton = createSmallButton(training, "Next", "DUMMY", 2)
+	bindTap(nextButton, scripted.next)
+	local resetButton = createSmallButton(training, "Reset", "RESET", 3)
+	bindTap(resetButton, scripted.reset)
 	nextButton.Visible = false
 	resetButton.Visible = false
 	modeButton.Visible = false
+
+	local function releaseAll()
+		for _, release in releases do
+			release()
+		end
+	end
+	-- The end of a touch can go missing when the window loses focus under it.
+	UserInputService.WindowFocusReleased:Connect(releaseAll)
 
 	return {
 		setVisible = function(visible: boolean)
 			root.Visible = visible
 			if not visible then
-				for _, release in releases do
-					release()
-				end
+				releaseAll()
 			end
 		end,
 		setTrainingVisible = function(visible: boolean)
@@ -359,6 +366,9 @@ function TouchControls.new(gui: ScreenGui, scripted: InputSetup.Scripted): Touch
 		end,
 		setModeVisible = function(visible: boolean)
 			modeButton.Visible = visible
+			if not visible then
+				releaseMode()
+			end
 		end,
 	}
 end
