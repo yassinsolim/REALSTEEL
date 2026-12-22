@@ -595,11 +595,19 @@ function Hud.new(): Hud
 			end)
 		end
 	end
-	task.delay(HELP_SECONDS, function()
-		if not helpPinned then
-			setHelp(false)
+	-- Its time runs from when the HUD first comes up, in the ring, not from joining the game.
+	local helpTimed = false
+	local function startHelpTimer()
+		if helpTimed then
+			return
 		end
-	end)
+		helpTimed = true
+		task.delay(HELP_SECONDS, function()
+			if not helpPinned then
+				setHelp(false)
+			end
+		end)
+	end
 
 	local function layout()
 		local metrics = if compactLayout then COMPACT else FULL
@@ -756,6 +764,9 @@ function Hud.new(): Hud
 		end,
 		setShown = function(shown: boolean)
 			root.Visible = shown
+			if shown then
+				startHelpTimer()
+			end
 		end,
 		setStats = function(text: string, color: Color3)
 			stats.Text = text

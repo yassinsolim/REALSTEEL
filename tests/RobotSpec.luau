@@ -364,6 +364,21 @@ return function(): (number, { string })
 			)
 		end
 		do
+			-- Struck down on the frame it got back up from a throw, a robot falls again instead of snapping back to where
+			-- the slam left it: the last frame drawn before the knockout can still be the end of the throw.
+			local throw = FightConfig.Throw
+			local thrown = fighterIn(State.Thrown, { stun = throw.down, stateFrame = throw.down - 1 })
+			local animator = RobotAnimator.new(rig, clips)
+			RobotAnimator.update(animator, thrown, 1, 0, 1 / 60)
+			thrown.state = State.KO
+			thrown.stateFrame = 0
+			RobotAnimator.update(animator, thrown, 1, 0, 1 / 60)
+			check("a robot knocked out as it gets up falls", animator.clipKey == "Ko", animator.clipKey)
+			thrown.stateFrame = 30
+			RobotAnimator.update(animator, thrown, 1, 0, 1 / 60)
+			check("and keeps falling", animator.clipKey == "Ko", animator.clipKey)
+		end
+		do
 			-- Both hands reach out to where a caught opponent stands at the far end of the grab's range, and stop at its
 			-- shoulders rather than reaching through it.
 			local throw = FightConfig.Throw

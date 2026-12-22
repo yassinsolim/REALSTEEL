@@ -556,6 +556,137 @@ return function(): (number, { string })
 		check("the frame meter reads the fighter's own startup", kind == "startup", kind)
 	end
 
+	-- Training readouts: only an exchange both fighters played out counts as a measurement, and the frame meter leaves
+	-- out the frames hitstop froze.
+	do
+		local stock = code(ANVIL)
+		local power = Loadout.stats(stock).moves[FightConfig.PowerKickMoveId]
+		local jabMove = Loadout.stats(stock).moves[FightConfig.JabMoveId]
+		local kick, grab, stepIn = FightSim.newInput(), FightSim.newInput(), FightSim.newInput()
+		kick.rightKick = true
+		grab.grab = true
+		stepIn.moveZ = 1
+
+		-- Steps two stock fighters touching each other, the first one pressing `opener` on frame 1. `after` runs once
+		-- each frame is recorded and returns what the second one holds next.
+		local function play(
+			opener: FightSim.Input,
+			held: FightSim.Input,
+			frames: number,
+			after: ((a: FightSim.Fighter, b: FightSim.Fighter) -> FightSim.Input)?
+		): FrameData.History
+			local a, b = fighterWith(stock, 0), fighterWith(stock, FightConfig.MinSeparation)
+			local history = FrameData.newHistory(180)
+			local holding = held
+			for frame = 1, frames do
+				FightSim.step(
+					a,
+					b,
+					if frame == 1 then opener else neutral,
+					holding,
+					{ training = true, rounds = false, combat = true }
+				)
+				FrameData.record(history, frame, a, b)
+				if after ~= nil then
+					holding = after(a, b)
+				end
+			end
+			return history
+		end
+
+		-- A blocked power kick, punished with a step in and a grab while it still recovers: it never got to act again.
+		local wasThrown, wasBlocked, free = false, false, 0
+		local punished = play(kick, press(false, true), 170, function(a, b)
+			wasThrown = wasThrown or a.state == State.Thrown
+			wasBlocked = wasBlocked or b.state == State.Blockstun
+			if not wasBlocked then
+				return press(false, true)
+			elseif FightSim.isActionable(b.state) then
+				free += 1
+			end
+			return if free == 0 then neutral elseif free <= 2 then stepIn else grab
+		end)
+		local cut = FrameData.lastExchange(punished)
+		check("a blocked kick can be punished with a throw", wasBlocked and wasThrown)
+		check("an exchange cut short by a throw is not measured", cut == nil, if cut ~= nil then cut.advantage else nil)
+
+		-- RESET puts both on their feet in the middle of the stun and the recovery.
+		local reset = play(press(true), neutral, 60, function(a, b)
+			if b.state == State.Hitstun and b.stateFrame == 3 then
+				FightSim.reset(a, b)
+			end
+			return neutral
+		end)
+		local dropped = FrameData.lastExchange(reset)
+		check(
+			"an exchange cut short by a reset is not measured",
+			dropped == nil,
+			if dropped ~= nil then dropped.advantage else nil
+		)
+
+		-- One that was cut short does not hide the last one that was played out.
+		local both = play(press(true), neutral, 60)
+		local whole = FrameData.lastExchange(both)
+		local expected = FrameData.forMove(FightConfig.JabMoveId).onHit
+		check("a whole exchange is still measured", whole ~= nil and whole.advantage == expected)
+		local c, d = fighterWith(stock, 0), fighterWith(stock, FightConfig.MinSeparation)
+		for frame = 61, 100 do
+			FightSim.step(c, d, if frame == 61 then press(true) else neutral, neutral)
+			if d.state == State.Hitstun and d.stateFrame == 3 then
+				FightSim.reset(c, d)
+			end
+			FrameData.record(both, frame, c, d)
+		end
+		local kept = FrameData.lastExchange(both)
+		check(
+			"a cut short exchange leaves the last whole one up",
+			kept ~= nil and whole ~= nil and kept.hitFrame == whole.hitFrame and kept.advantage == expected
+		)
+
+		-- Cells per phase of a move that lands, counted the way the frame meter draws them.
+		local function cells(history: FrameData.History, moveId: number, kind: string, live: boolean): number
+			local count = 0
+			for frame = 1, history.latest do
+				local entry = FrameData.indexOf(history, frame)
+				if
+					entry ~= nil
+					and history.moveA[entry] == moveId
+					and not (live and FrameData.isFrozen(history, frame))
+				then
+					if FrameData.cellKind(history.stateA[entry], moveId, history.stateFrameA[entry]) == kind then
+						count += 1
+					end
+				end
+			end
+			return count
+		end
+		check(
+			"hitstop stretches a recorded move",
+			cells(both, FightConfig.JabMoveId, "active", false) >= jabMove.active + jabMove.hitstop
+		)
+		local landed = play(kick, neutral, 120)
+		local function checkMeter(history: FrameData.History, move: FightConfig.MoveData, moveId: number)
+			local active = cells(history, moveId, "active", true)
+			local recovery = cells(history, moveId, "recovery", true)
+			check(`{move.name}: the meter shows its active frames`, active == move.active, active)
+			check(`{move.name}: the meter shows its recovery`, recovery == move.recovery, recovery)
+		end
+		checkMeter(landed, power, FightConfig.PowerKickMoveId)
+		checkMeter(play(press(true), neutral, 120), jabMove, FightConfig.JabMoveId)
+		local stunned = 0
+		for frame = 1, landed.latest do
+			local entry = FrameData.indexOf(landed, frame)
+			if entry ~= nil and landed.stateB[entry] == State.Hitstun and not FrameData.isFrozen(landed, frame) then
+				stunned += 1
+			end
+		end
+		check("the meter shows the stun the table gives", stunned == power.hitstun, `{stunned} vs {power.hitstun}`)
+		check(
+			"frames outside the history are not frozen",
+			not FrameData.isFrozen(landed, -5) and not FrameData.isFrozen(landed, landed.latest + 5)
+		)
+	end
+
 	-- The bot reads and uses each build's own frame data.
 	do
 		local function play(loadoutA: number, loadoutB: number, seed: number, frames: number): (string, number, number)
