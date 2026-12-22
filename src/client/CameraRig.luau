@@ -82,6 +82,8 @@ local OVER_AIM_TOUCH = 6.2
 local OVER_HALF_HEIGHT = 6.8
 local OVER_HALF_HEIGHT_TOUCH = 8.8
 local MAX_FOV = 72
+-- The barricade never pushes the camera closer to the pair than this.
+local MIN_DISTANCE = 9
 -- The pair slides left, by this much of the half-width of the view, once the result card is about to show.
 local RESULT_SHIFT = 0.4
 local RESULT_SLIDE_FRAME = 30
@@ -183,6 +185,11 @@ local function reachAlong(midX: number, midZ: number, lookX: number, lookZ: numb
 	return along + math.sqrt(math.max(inside, 0))
 end
 
+-- The field of view that shows this many studs above and below the aim point from this far away.
+local function fitFov(halfHeight: number, distance: number): number
+	return math.min(math.deg(2 * math.atan(halfHeight / distance)), MAX_FOV)
+end
+
 function CameraRig.update(self: CameraRig, args: Args)
 	local camera = self.camera
 	local midX = (args.meX + args.foeX) / 2
@@ -205,11 +212,11 @@ function CameraRig.update(self: CameraRig, args: Args)
 	local aim = if args.touch then 5 else 3.5
 	local baseFov = if args.touch then 54 else 48
 	local viewport = camera.ViewportSize
-	-- Close enough for the robots to fill the frame, backed off when the window is too narrow to fit both across,
-	-- and never past the barricade.
+	-- Close enough for the robots to fill the frame, backed off when the window is too narrow to fit both across. The
+	-- barricade stops it here, and once more below, after the moves that slide, swing or back it off.
 	local halfWidth = math.tan(math.rad(baseFov / 2)) * viewport.X / math.max(viewport.Y, 1)
 	local distance = math.max(math.clamp(dist * 1.2 + 8, 12, 22), (dist + 10) / (2 * halfWidth))
-	distance = math.max(math.min(distance, reachAlong(midX, midZ, lookX, lookZ)), 9)
+	distance = math.max(math.min(distance, reachAlong(midX, midZ, lookX, lookZ)), MIN_DISTANCE)
 	local height = 2.3
 	local sweep = 0
 
@@ -259,8 +266,7 @@ function CameraRig.update(self: CameraRig, args: Args)
 	if over then
 		halfHeight = if args.touch then OVER_HALF_HEIGHT_TOUCH else OVER_HALF_HEIGHT
 	end
-	local fitFov = math.deg(2 * math.atan(halfHeight / distance))
-	baseFov = math.max(baseFov, math.min(fitFov, MAX_FOV))
+	baseFov = math.max(baseFov, fitFov(halfHeight, distance))
 
 	-- A wide view shows the result card on the right, so the pair slides over to the left of the frame.
 	local aspect = viewport.X / math.max(viewport.Y, 1)
@@ -283,6 +289,12 @@ function CameraRig.update(self: CameraRig, args: Args)
 	local sinS = math.sin(sweep)
 	local viewX = lookX * cosS - lookZ * sinS
 	local viewZ = lookX * sinS + lookZ * cosS
+	-- Never past the barricade. Closer in, the lens has to open wider for the robots to stay whole.
+	local reach = math.max(reachAlong(focusX, focusZ, viewX, viewZ), MIN_DISTANCE)
+	if distance > reach then
+		distance = reach
+		baseFov = math.max(baseFov, fitFov(halfHeight, distance))
+	end
 	-- Everything above is in the ring's own coordinates; the ring may stand anywhere in the hall.
 	local origin = args.origin or Vector3.zero
 	local target = origin + Vector3.new(focusX, focusY, focusZ)
