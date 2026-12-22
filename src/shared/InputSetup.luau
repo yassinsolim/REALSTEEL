@@ -55,6 +55,18 @@ local InputSetup = {}
 -- stray tap never ends a fight.
 InputSetup.LeaveHold = 0.6
 
+-- How far a stick has to leave its middle, of 1, before it counts. A gamepad's stick rarely rests at exactly zero, and
+-- the engine passes on whatever it reads.
+local STICK_DEAD_ZONE = 0.2
+
+-- What a Move reading counts as: nothing near the middle, nor when it is not a number (it comes from the client).
+function InputSetup.deadZone(x: number, y: number): (number, number)
+	if math.sqrt(x * x + y * y) >= STICK_DEAD_ZONE then
+		return x, y
+	end
+	return 0, 0
+end
+
 local function addAction(context: InputContext, name: string, actionType: Enum.InputActionType): InputAction
 	local action = Instance.new("InputAction")
 	action.Name = name

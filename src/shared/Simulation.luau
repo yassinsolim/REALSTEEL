@@ -211,7 +211,7 @@ local function readInput(
 	local actions = slot.actions
 	if actions ~= nil then
 		local direction = actions.move:GetState() :: Vector2
-		into.moveX, into.moveZ = FightSim.moveFromStick(direction.X, direction.Y)
+		into.moveX, into.moveZ = FightSim.moveFromStick(InputSetup.deadZone(direction.X, direction.Y))
 		into.jab = actions.jab:GetState() :: boolean
 		into.straight = actions.straight:GetState() :: boolean
 		into.leftKick = actions.leftKick:GetState() :: boolean
