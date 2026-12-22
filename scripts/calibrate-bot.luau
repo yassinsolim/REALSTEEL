@@ -7,10 +7,11 @@ local FightSim = load("FightSim")
 local BotBrain = load("BotBrain")
 local State = FightSim.State
 
--- Human stand-ins, only for calibration (never shipped). They only read and punish; the neutral-game fields stay at zero.
-local ROOKIE = { name = "ROOKIE", reaction = 30, think = 45, aggression = 0.35, guardSeen = 0.1, dodgeSeen = 0, counter = 0, preGuard = 0.1, punish = 0.05, mistake = 0.35, dash = 0.02, strafe = 0.1, lead = 0, snipe = 0, wary = 0, guardOut = 0, stick = 0, follow = 0, mix = { 5, 3, 2, 2 } }
-local AVERAGE = { name = "AVERAGE", reaction = 17, think = 22, aggression = 0.5, guardSeen = 0.4, dodgeSeen = 0.05, counter = 0, preGuard = 0.12, punish = 0.3, mistake = 0.15, dash = 0.08, strafe = 0.2, lead = 0, snipe = 0, wary = 0, guardOut = 0, stick = 0, follow = 0, mix = { 4, 3, 2, 2 } }
-local GOOD = { name = "GOOD", reaction = 12, think = 18, aggression = 0.55, guardSeen = 0.6, dodgeSeen = 0.15, counter = 0.1, preGuard = 0.18, punish = 0.55, mistake = 0.08, dash = 0.12, strafe = 0.25, lead = 0, snipe = 0, wary = 0, guardOut = 0, stick = 0, follow = 0, mix = { 4, 3, 2, 2 } }
+-- Human stand-ins, only for calibration (never shipped). They only read and punish; the neutral-game fields stay at zero,
+-- and so do grabbing, breaking throws and minding the guard bars.
+local ROOKIE = { name = "ROOKIE", reaction = 30, think = 45, aggression = 0.35, guardSeen = 0.1, dodgeSeen = 0, counter = 0, preGuard = 0.1, punish = 0.05, mistake = 0.35, dash = 0.02, strafe = 0.1, lead = 0, snipe = 0, wary = 0, guardOut = 0, stick = 0, follow = 0, grab = 0, breakThrow = 0, guardSense = 0, mix = { 5, 3, 2, 2 } }
+local AVERAGE = { name = "AVERAGE", reaction = 17, think = 22, aggression = 0.5, guardSeen = 0.4, dodgeSeen = 0.05, counter = 0, preGuard = 0.12, punish = 0.3, mistake = 0.15, dash = 0.08, strafe = 0.2, lead = 0, snipe = 0, wary = 0, guardOut = 0, stick = 0, follow = 0, grab = 0, breakThrow = 0, guardSense = 0, mix = { 4, 3, 2, 2 } }
+local GOOD = { name = "GOOD", reaction = 12, think = 18, aggression = 0.55, guardSeen = 0.6, dodgeSeen = 0.15, counter = 0.1, preGuard = 0.18, punish = 0.55, mistake = 0.08, dash = 0.12, strafe = 0.25, lead = 0, snipe = 0, wary = 0, guardOut = 0, stick = 0, follow = 0, grab = 0, breakThrow = 0, guardSense = 0, mix = { 4, 3, 2, 2 } }
 table.insert(BotBrain.Levels, ROOKIE)
 table.insert(BotBrain.Levels, AVERAGE)
 table.insert(BotBrain.Levels, GOOD)

@@ -96,7 +96,9 @@ local player shows it on a desktop. Tooling is pinned in `rokit.toml` (same vers
 ## Frame data
 
 All timings are simulation frames at 60 per second. Advantage is hitstun (or blockstun) minus active plus recovery,
-because the attacker is committed from the first active frame.
+because the attacker is committed from the first active frame. After an attack, a missed grab or a dash there is one more
+frame in which the guard is not up yet, so a jab punishes a blocked straight (-9), though not a blocked snap kick (-7).
+The bot's punishing counts on it.
 
 | Move | Startup | Active | Recovery | Damage (chip) | Guard | On hit | On block |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -151,7 +153,7 @@ dummy walks in and grabs, to practice breaking throws.
 | Frame data | `src/shared/FrameData.luau` | Table-derived numbers, a rolling state history keyed by frame, and the advantage measurement. |
 | Roblox adapter | `src/shared/Simulation.luau` | Bound with `RunService:BindToSimulation` at 60 Hz on server and client. State lives in attributes on each fighter's `Core` part. Every ring is a fight of its own (`addRing`), and each step advances them all; the server and the clients number the rings alike. |
 | Inputs | `src/shared/InputSetup.luau` | Input Action System contexts created under each Player, plus a Scriptable binding on every action. `FightSim.moveFromStick` turns the screen-style stick reading into walking and sidestepping. |
-| World | `src/server/` | The hall (`Foundry.luau`, `FoundryStations.luau`), the main ring's island and the practice pits (`Arena.luau`) and every ring's fighter cores (`WorldBuilder.luau`, under `Workspace.Rings`) are built from code; `FoundryLayout` (shared) holds the positions the clients need too. `Rings.luau` runs the line for the rings and publishes it, `Ring.luau` seats players in one ring and sets its fight up; `Main.server` wires players to their garage, their bay and the `Menu` remote (bot with a level, training, versus, leave, rematch). See The Foundry. |
+| World | `src/server/` | The hall (`Foundry.luau`, `FoundryStations.luau`), the main ring's island and the practice pits (`Arena.luau`) and every ring's fighter cores (`WorldBuilder.luau`, under `Workspace.Rings`) are built from code; `FoundryLayout` (shared) holds the positions the clients need too. `Rings.luau` runs the line for the rings and publishes it, `Ring.luau` seats players in one ring and sets its fight up; `Main.server` wires players to their garage, their bay and the `Menu` remote (bot with a level, training, versus, unqueue to leave the line, leave the ring, rematch). See The Foundry. |
 | Ring line | `src/shared/RingQueue.luau` | Pure: who gets which ring next, how pairs from the 1V1 pads go together, when a rematch is open, which training has to make room. |
 | Pads | `src/shared/PadRules.luau`; `src/server/Pads.luau`; `src/client/PadView.luau` | Pure rules for who holds each pad in front of the main ring and when its countdown runs out; the server reads where characters stand and starts the fights; the client draws names and countdowns. See The Foundry. |
 | Records | `src/shared/Standings.luau`; `src/server/Records.luau` | Pure rules for records, the champion's title and leaderboard order; the server's profiles, DataStore saves, all-time boards and what it publishes on `FoundryState`. See The Foundry. |
@@ -318,18 +320,18 @@ few frames at a time instead of flickering. It plays by what a person could see:
 
 Without the three tactical behaviors above, a player who walked in and mashed one button beat every level: the jab won 100
 of 100 rounds against EASY, MEDIUM and HARD alike, and so did the straight. The levels were calibrated with a headless
-harness (below), 100 rounds per matchup. Against each other MEDIUM beats EASY 97% of the time and HARD beats MEDIUM 82%.
-Against scripted players that walk in and mash one attack, the share of rounds the bot wins is:
+harness (below); the figures here are from 600 rounds per matchup. Against each other MEDIUM beats EASY 99% of the time and
+HARD beats MEDIUM 79%. Against scripted players that walk in and mash one attack, the share of rounds the bot wins is:
 
 | Level | Jab | Straight | Dash in, then jab | Sidestep and straight |
 | --- | --- | --- | --- | --- |
 | EASY | 0% | 0% | 0% | 0% |
-| MEDIUM | 21% | 31% | 19% | 28% |
-| HARD | 77% | 84% | 57% | 72% |
+| MEDIUM | 20% | 33% | 11% | 31% |
+| HARD | 64% | 78% | 54% | 73% |
 
 The older stand-in humans (rookie, average, good), which only differ in how well they read and punish and do not play the
-neutral game, lose to the new levels more than a person who walks in and jabs does: EASY beats the rookie 95% of the time
-and loses to the average and the good one (22% and 5%); MEDIUM wins 100%, 90% and 69%; HARD wins 100%, 98% and 96%. So treat
+neutral game, lose to the new levels more than a person who walks in and jabs does: EASY beats the rookie 92% of the time
+and loses to the average and the good one (16% and 4%); MEDIUM wins 100%, 93% and 69%; HARD wins 100%, 100% and 94%. So treat
 the mashers as the better yardstick, and both as measurements against scripted stand-ins rather than people: they are the
 start of tuning rather than the end. Play it and adjust the numbers in `BotBrain.Levels`.
 
@@ -372,17 +374,21 @@ fights' netcode. Three fights can run at once: the main ring and two practice pi
   busy, in line order. Pairs are placed first, since practice can go elsewhere. When a ring is yours your robot goes in
   with your garage build and your character stands in one of its booths, held there, while the fight camera swoops over. A
   finished match stays up for 7 seconds when someone is waiting for that ring and 25 otherwise, which is the window for
-  REMATCH (offered only while nobody waiting would get the ring). Training has no end of its own, but once someone
+  REMATCH (offered only while nobody waiting would get the ring). A 1V1 is played again only when both players ask: the
+  card tells the one who asked that it is waiting for the rival, and tells the rival that a rematch is wanted. Someone new
+  gets a free ring before a finished match is ended for them, and ends no more matches than they need. Training has no end
+  of its own, but once someone
   waiting could take its ring it gets 45 more seconds; with several sessions in training, the ones that have run longest
   make room, one per player waiting. Holding P leaves a bot match or training; LEAVE THE RING on the result card leaves
-  any match.
+  any match, and LEAVE THE LINE only ever leaves the line.
 - **Never empty.** Four seconds after the main ring frees up with nobody waiting for it, two bots (MEDIUM or HARD, with
   random ready-made builds) fight an exhibition, named after their builds on the screen. Six seconds after it ends the
   winches hoist the pair away, and four seconds later the next pair is dropped in. Anyone who wants the ring cuts in at
   once.
 - **What the clients are told.** Each ring's own commands stay on its predicted match core. Everything about the line
   lives elsewhere, so it never rolls the clients back: a `FoundryState` folder in ReplicatedStorage with a folder per ring
-  (`Session`, `NextUp`, `RematchOpen`, `HandoverAt`), a `Pads` folder with a folder per pad (`Holder`, the UserId on
+  (`Session`, `NextUp`, `RematchOpen`, `RematchBy` for the UserId of the player in a 1V1 who asked for a rematch or 0,
+  `HandoverAt`), a `Pads` folder with a folder per pad (`Holder`, the UserId on
   it, and `Ends`, when its countdown runs out in the server's clock), and on itself `Waiting`, the title (`ChampionId`,
   `ChampionName`, `ChampionDefenses`) and `BoardScope`, with the boards themselves in two StringValues inside it
   (`BoardVersus`, `BoardBots`, JSON lists too long for an attribute); and attributes
@@ -408,7 +414,9 @@ fights' netcode. Three fights can run at once: the main ring and two practice pi
   `Standings`). A match counts as soon as its last round is won, even if someone leaves during the knockout; walking out
   of an undecided 1V1 loses it, and so does dropping out of the game, once five seconds show it was not the server
   shutting down (the other player is still there and the server has not closed); a bot match left undecided counts for
-  nothing. A server that shuts down reports the matches already won and nothing else, so nobody forfeits by being shut
+  shutting down (the other player is still there and the server has not closed). A 1V1 left in the first ten seconds of
+  its first round counts for nobody and pays nothing, so two players cannot trade wins by leaving; a bot match left
+  undecided counts for
   out. Records are saved as additions, so neither an outage nor two servers at once can replace a saved record with one
   session's, and a save whose reply was lost is never added twice, whatever other servers wrote meanwhile. The
   champion's title changes hands only in 1V1s, and only to a winner who is still in the server: while it is vacant
@@ -472,7 +480,8 @@ team colors.
   (`GarageLoadout`, `GarageLook`), and saves it to the DataStore `RealSteelGarage1` (batched, at most every 15 s, and when the
   player leaves or the server shuts down). A pick of a shop or case item the player does not own is kept, so it goes on the
   moment they get it, but what is published and what their fighter wears leave it off (`Looks.strip`). It loads the saved
-  garage when the player joins. A change reaches the fighter
+  garage when the player joins; until a read has worked nothing is saved, the read is tried again every 15 s, and what the
+  player picked meanwhile goes on top of what was saved. A change reaches the fighter
   when the player's next turn in the ring starts, so a match in progress keeps its robots. The bots take theirs from
   `Loadout.botChoice`: EASY the stock ANVIL, MEDIUM a random stock chassis, HARD a random ready-made build. Where DataStores
   are unreachable (an unpublished place without Studio API access) saving is off, with one warning, and the garage still
@@ -483,7 +492,8 @@ team colors.
   its rarity's color, and tapping it tries it on (the robot wears it until the next pick or until the page is left, and
   the heading names its rarity) instead of picking it. The panel is a column beside
   the robot on wide views, a sheet along the bottom on tall narrow ones, and tighter on touch. The robot wears each pick at
-  once; the panel sends it at most every 0.2 s and keeps asking until the server's published copy matches, giving up after
+  once; the panel sends the picked choices, and only those, at most every 0.2 s and keeps asking until the server's
+  published copy matches, giving up after
   4 s. `CameraRig` has a garage mode that sways a little around the robot's front with a lens shift, so the robot stands in
   the middle of what the panel leaves free, and backs off or opens the lens when that is too small.
 - **Frames and crests.** Each chassis is drawn as its own robot, a frame (see Robot art and animation), a little larger or
@@ -497,8 +507,9 @@ team colors.
   Then run `LoadoutSpec`, `RobotSpec`, the balance tournament and the preview renders. Choices are saved as positions in
   these lists, so inserting in the middle would change what a saved garage means.
 - **Balance.** `.\scripts\balance.ps1 -Luau <path to luau.exe> -Mode all` (or `chassis`, `modules`, `presets`; `-Level 1` to
-  `3`, `-Rounds`) plays the bot on both sides of every matchup headlessly. With the numbers as they are, the stock chassis win
-  46-50% against each other at MEDIUM and 47-53% at HARD, every ready-made build wins 46-58% at MEDIUM and 47-55% at HARD, and
+  `3`, `-Rounds`) plays the bot on both sides of every matchup headlessly. With the numbers as they are (200 rounds per
+  cell), the stock chassis win 51-53% on average at MEDIUM and 49-52% at HARD, every ready-made build 50-57% at MEDIUM and
+  50-55% at HARD, and
   each module moves the win rate by about 3 points either way, except SERVO WRISTS at HARD (about +8, because the bot reads
   fast attacks poorly). That only rules out a dominant or hopeless build against the bots, and a bot is not a person: HARD
   reacts in about 11 frames, and slow heavy builds look worse against something that reads than against people who do not.
@@ -538,7 +549,9 @@ crest on the PAINT page that is not owned yet carries an amber mark, and picking
   item in `Looks.items()` and six to a character (`Shop.formatOwned`, `Shop.parseOwned`), because a replicated string
   attribute holds at most 50 characters and a list of ids would pass that with a handful of items; it fits 300 items.
   Like a record, coins and cases are saved as additions in one `UpdateAsync`, batch-numbered per server, so a retry
-  is never added twice and two servers never write over each other; the records are replaced, the latest write winning.
+  is never added twice and two servers never write over each other. The records only move forward: a claimed day, a
+  contract's progress and a paid contract are never undone by an older copy from another server, and a player who comes
+  back to a server has the store read again.
   A Robux purchase arrives through
   `MarketplaceService.ProcessReceipt`: it is granted inside one `UpdateAsync` that also records its PurchaseId, and Roblox
   is told the purchase went through only once that write has landed, so a receipt tried again (after a lost reply, or on
@@ -688,7 +701,8 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   guard bar (draining, refilling, breaking from a block or from holding, the break's length and what ends it, BULWARK's
   slower drain) and the throw (both punches and the grab button, the late second punch, catching a guard, the slam's
   damage and the frame advantage, the whiff, breaking free in time and not after, strikes beating grabs, who can and
-  cannot be caught, grabs catching each other, knockouts and training) (135 checks).
+  cannot be caught, grabs catching each other, knockouts and training), that robots stay apart at the ropes, that a stick
+  that is not a number moves nobody, and the one open frame after a recovery (145 checks).
   `RobotSpec` covers every frame's rig data (known roles, the shared skeleton, the rest pose, mirrored joints and left and
   right twin parts, the armor the effects aim at), a frame for every chassis, the clips, the animator (including the guard
   break, grab, throw, thrown and broken-throw clips, a robot thrown out staying down, and the grab reaching out with both
@@ -700,8 +714,8 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   is torn down during its last knockout), that the bot is a pure function of its inputs, that each level reads and
   punishes the way it should, that the stronger levels fire at a walker, guard coming out of a stun and punish a dash,
   that they break throws (EASY never), take apart an opponent who only guards, punish a broken guard and stop blocking
-  when a block would break them, that a jab masher loses to EASY and not to HARD, that a whole bot-vs-bot match
-  finishes, and that the levels are ordered (73 checks).
+  when a block would break them, that they grab only when they mean to, that a jab masher loses to EASY and not to HARD,
+  that a whole bot-vs-bot match finishes, that the levels are ordered, and when leaving a 1v1 forfeits it (77 checks).
   `LoadoutSpec` covers the garage's data: the catalog, the codes (all 135 loadouts survive a round trip, and a sample of
   every kind of look code; nonsense reads as the stock ANVIL), the stats each part derives, the plain-language gain and
   cost lines, build names, that the simulation, the frame data and the bot play each fighter by its own stats, that a
@@ -718,7 +732,7 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   `RewardsSpec` covers the daily reward and the contracts: UTC days, the seven-day cycle ending in a case, claiming once a
   day, the streak counting on and starting over after a missed day, damaged saves, contracts the same all day for a
   player, one per group and every one doable alone, what counts toward each (no losses where a win is asked, no training,
-  a 1v1 as a match played), each paying once and the bonus once (31 checks).
+  a 1v1 as a match played), each paying once and the bonus once, and the further of two copies being kept (33 checks).
   `QueueSpec` covers the line for the rings, on one ring and on the hall's three: a bot match starting at once, a 1v1
   pairing the two earliest 1v1 players in order, a lone 1v1 waiter not holding up the line, changing what you wait for
   keeping your place, leaving the game ending the session in your ring and no other, practice filling the pits before the
@@ -726,7 +740,7 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   ring's rematch is open, which training sessions get a deadline, pairs from the 1V1 pads fighting each other in seat
   order and taking their place where the later of the two stands, a partner leaving or asking for something else
   leaving the other waiting for anyone, a pair stepping onto the other pads keeping its place in the new seats, and, with
-  every ring hosting 1v1s, a pair taking the main ring and the next one a pit (96 checks).
+  every ring hosting 1v1s, a pair taking the main ring and the next one a pit, and the earliest of them first (97 checks).
   `LayoutSpec` covers where things stand in the hall (`FoundryLayout`): the main ring is numbered first and hosts the
   exhibitions, every ring hosts 1v1s and practice (1v1s going to the main ring first), every ring's fight camera stays
   inside the walls and clear of the columns, booths stand outside their ring's rail, inside the hall and clear of the
@@ -743,7 +757,7 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   `StandingsSpec` covers records (counting, saving, reading damaged saves, adding what was won while a save loaded), what
   a save keeps of the batches added to it (each server's latest, so a retried batch is recognized however many others
   were written since, with only so many servers kept), the champion's title (claimed, defended, taken, left alone by
-  other 1v1s, vacated) and leaderboard order (47 checks).
+  other 1v1s, vacated), leaderboard order and names cut short between characters and not inside one (51 checks).
   `HoistSpec` covers the winches (`Hoist`): how high a robot hangs and that the hook holds it by the head, that idle rings
   hang their robots, that the first round's intro drops them in time with the match in every ring and build without the
   drop outrunning the winch, landing once on the landing frame with the hooks home by the bell, that a rematch stays on
@@ -751,9 +765,10 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   sends the hook down before hoisting (back up again, without a jump, for a taller robot swapped in meanwhile), and that
   a called-off drop, a match starting mid-hoist, a rollback or a long frame never makes anything jump or land twice (48
   checks).
-  `FightSimSpec`, `BotSpec`, `LoadoutSpec`, `QueueSpec`, `LayoutSpec`, `PadSpec`, `StandingsSpec` and `HoistSpec` need no
-  Studio, so `.\scripts\run-specs.ps1 -Luau <path to luau.exe>` runs them with the standalone interpreter (it stands in a
-  small Vector3, CFrame and Vector2 for the layout). Run any of them in Studio's command bar with
+  All of these but `RobotSpec` need no Studio, and neither do the server's specs below, so
+  `.\scripts\run-specs.ps1 -Luau <path to luau.exe>` runs them with the standalone interpreter (it stands in a small
+  Vector3, CFrame and Vector2 for the layout, and `scripts/roblox-stub.luau` stands in the services the server's modules
+  use, with a clock that does not wait). Run any of these in Studio's command bar with
   `require(game.ReplicatedStorage.Tests.BotSpec)()` (or `RobotSpec`, `FightSimSpec`, `LoadoutSpec`, `QueueSpec`,
   `LayoutSpec`, `PadSpec`, `StandingsSpec`, `HoistSpec`, `CasesSpec`, `RewardsSpec`); it returns the pass count and
   failures. Clone the module first to avoid a cached result after edits.
@@ -768,16 +783,17 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   known, and a Robux item never prompted twice in a row or while its purchase is on its way. The PAINT page's case items:
   a mark on every one not owned yet (gone once it is), one not owned tried on rather than put on and taken off by a second
   tap, one owned put on and sent, and trying stopping when the page is left; and the grids laid out as their lists say
-  (131 checks).
+  (132 checks).
   Run `require(game.ReplicatedStorage.Tests.GarageSpec:Clone())()`; it builds its own copies of what it tests and cleans up.
-- **Garage server:** `GarageServerSpec` (Studio, Edit mode, 37 checks) runs `src/server/Garage.luau` against a stand-in
+- **Garage server:** `GarageServerSpec` (offline or in Edit mode, 43 checks) runs `src/server/Garage.luau` against a stand-in
   DataStore and stand-in players. It checks that a request is cleaned (out-of-range numbers, NaN, infinity, words, other
   actions, players nobody added), that one request per 0.1 s is taken, that fields a request leaves out keep their value, that
   the codes are published and every change reported, that a changed garage is saved whole, once, again after a failed write
   and when the player leaves, that a saved garage (even a damaged one) is loaded, that a pick made while the save is being
-  read wins, and that a player wears only the shop items they own, and wears a kept pick as soon as they buy it. Run it
-  like `GarageSpec`.
-- **Wallets:** `WalletSpec` (Studio, Edit mode, 94 checks) runs `src/server/Wallet.luau` against a stand-in store that can
+  read wins and keeps the rest of the save, that a failed read is tried again with nothing written over the save meanwhile,
+  and that a player wears only the shop items they own, and wears a kept pick as soon as they buy it. In Studio, run it
+  like `GarageSpec`; it takes about half a minute there.
+- **Wallets:** `WalletSpec` (offline or in Edit mode, 101 checks) runs `src/server/Wallet.luau` against a stand-in store that can
   fail a read or a write, or lose a reply. It checks that a stored wallet is read and cleaned, that matches pay by mode and
   level and nothing for practice, that coins are saved as additions alongside another server's, never twice after a lost
   reply and never lost after a failed write, that a payout never cancels the price of a coin purchase still waiting to be
@@ -790,8 +806,16 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   once per receipt and counted once while the wallet catches up (after a failed write and a lost reply too, and for a
   buyer who is not there), a case from a pack is spent by opening it before the wallet has caught up (with a store and
   without), cases, counters and records a newer version wrote are kept when this one saves, and `Owned` stays one short
-  attribute however much a player owns. Run it like `GarageSpec`.
-- **Records server:** `RecordsSpec` (Studio, Edit mode, 63 checks) runs `src/server/Records.luau` against stand-in record
+  attribute however much a player owns, a late save from another server neither makes a claimed day ready again nor takes
+  back a contract's progress, an urgent change does not wait for the next batch, and a returning player's wallet is read
+  again. In Studio, run it like `GarageSpec`.
+- **Rewards server:** `RewardsServerSpec` (offline only, 6 checks) runs `src/server/Rewards.luau` on the real wallet: a match
+  that ends before the wallet has been read still counts toward the contracts, once, and the daily reward pays once a day.
+- **Rings server:** `RingsSpec` (offline only, 20 checks) runs `src/server/Rings.luau` with stand-in players and rings that
+  record what they are told: a 1v1 left at its start counting for nobody and a later one for the player who stayed, a
+  rematch needing both players, LEAVE THE LINE leaving no ring, and a newcomer ending no match while a ring is free and
+  only one when none is.
+- **Records server:** `RecordsSpec` (offline or in Edit mode, 63 checks) runs `src/server/Records.luau` against stand-in record
   and board stores and stand-in players. It checks that a saved record arrives with what was won while it loaded, that
   1v1s and bot matches count (from either seat, by level) and training and exhibitions do not, that the title moves as
   the rules say and falls vacant when the champion leaves, that a record and both boards are written when a player
@@ -801,7 +825,7 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   player's stored scores are put on the boards once, that a record still loading, or one that could never be read, is
   never written over the save, that the boards come from the stores or, when those cannot be read, from the server's
   players (published in StringValues, with no attribute too long to replicate), and that reporting a result never waits
-  on a slow store. Run it like `GarageSpec`.
+  on a slow store. In Studio, run it like `GarageSpec`.
 - **Multiplayer checks:** open `build\REALSTEEL-checks.rbxlx`, which adds `tests/StudioChecks.*.luau` to the game, and run
   this in the command bar in Edit mode. At the end every client reports every ring: a ring that holds still by then (the
   scenario's own rings once their fights settle, and idle rings) has to match the server's in full, and a ring that is
@@ -812,7 +836,7 @@ knuckle plates). The designs are original: robot boxers in general are fair game
   local test = game:GetService("StudioTestService")
   -- Two players queue for a 1v1 and trade a seeded mix of every action in the main ring.
   test:ExecuteMultiplayerTestAsync(2, { scenario = "pvp", duration = 20 })
-  -- Two players queue for a 1v1; one takes the other through a whole match to the result screen, then asks for a rematch.
+  -- Two players queue for a 1v1; one takes the other through a whole match to the result screen, then both ask for a rematch.
   test:ExecuteMultiplayerTestAsync(2, { scenario = "match", duration = 100 })
   -- One player sets a MAUL build in the garage, picks a bot level on the PLAY card and fights it in the first pit while the
   -- main ring's exhibition goes on, then leaves and comes back to train. The build must reach the fighter, so this match

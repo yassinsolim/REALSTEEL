@@ -22,7 +22,8 @@
 --
 -- A wallet also counts the player's unopened cases (by case id, added up like coins) and keeps a few small records for the
 -- rewards (see Rewards): the daily reward's streak, the day's contracts and each case's pity counter. Those records are not
--- additions: the latest one written wins, which is right for a player who plays on one server at a time. Cases bought with
+-- additions: the latest one written wins, except that the daily reward and the contracts never go back (see
+-- `latestRecord`), so a slow save from the server a player just left cannot undo what they did on the next. Cases bought with
 -- Robux arrive through a receipt like any purchase; a receipt that has landed counts toward the session at once, and
 -- stops counting separately as soon as the stored wallet this server holds includes it (see `grantedCases`). Cases,
 -- counters and records this version does not know (a newer server's) are kept as they are, like items.
@@ -33,6 +34,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Cases = require(ReplicatedStorage.Shared.Cases)
+local Contracts = require(ReplicatedStorage.Shared.Contracts)
 local DailyRewards = require(ReplicatedStorage.Shared.DailyRewards)
 local Shop = require(ReplicatedStorage.Shared.Shop)
 local Standings = require(ReplicatedStorage.Shared.Standings)
@@ -111,6 +113,8 @@ type Profile = {
 	-- When a wallet that could not be read is tried again.
 	nextLoad: number,
 	saving: boolean,
+	-- A save was asked for while another was on its way, so one follows it straight away.
+	saveAgain: boolean,
 	lastSave: number,
 	failures: number,
 }
@@ -324,6 +328,17 @@ local function toSaved(old: unknown, holdings: Holdings): { [string]: any }
 	}
 end
 
+-- Of two records with the same name, the one a wallet goes on with. The daily reward and the contracts only ever move
+-- forward, so a server whose save comes in late cannot take back what another has written since.
+local function latestRecord(name: string, old: any, new: any): any
+	if name == "daily" and type(old) == "table" and old.day > new.day then
+		return old
+	elseif name == "contracts" and type(old) == "table" then
+		return Contracts.latest(old, new)
+	end
+	return new
+end
+
 -- Adds `extra` onto `into`: coins and cases add up (a wallet never holds less than none), items join the set, and
 -- records replace the ones they name.
 local function merge(into: Holdings, extra: Holdings)
@@ -335,7 +350,7 @@ local function merge(into: Holdings, extra: Holdings)
 		into.cases[id] = math.clamp((into.cases[id] or 0) + count, 0, MAX_CASES)
 	end
 	for name, record in extra.state do
-		into.state[name] = record
+		into.state[name] = latestRecord(name, into.state[name], record)
 	end
 end
 
@@ -490,15 +505,19 @@ function Wallet.new(onOwned: (player: Player) -> (), options: Options?): Wallet
 	end
 
 	local function save(profile: Profile)
-		if profile.saving or store == nil then
+		if store == nil then
+			return
+		elseif profile.saving then
+			-- A purchase or a reward made while a write is on its way goes straight after it, not with the next batch.
+			profile.saveAgain = true
 			return
 		end
 		profile.saving = true
-		local ok = write(profile)
-		if ok and next(profile.pending.owned) ~= nil then
-			-- A purchase made while that write was on its way goes straight after it, not with the next batch of coins.
+		local ok
+		repeat
+			profile.saveAgain = false
 			ok = write(profile)
-		end
+		until not ok or not profile.saveAgain
 		if ok then
 			profile.failures = 0
 		else
@@ -546,6 +565,11 @@ function Wallet.new(onOwned: (player: Player) -> (), options: Options?): Wallet
 				if not profile.loaded then
 					profile.base = sanitize(data)
 					profile.loaded = true
+					local batch = profile.batch
+					if batch ~= nil and Standings.hasBatch(data, session, batch.sequence) then
+						-- It landed on a try whose reply was lost, so `base` counts it already.
+						profile.batch = nil
+					end
 					for purchase in profile.grantedCases do
 						if profile.base.receipts[purchase] then
 							profile.grantedCases[purchase] = nil
@@ -862,9 +886,10 @@ function Wallet.new(onOwned: (player: Player) -> (), options: Options?): Wallet
 		add = function(player: Player)
 			local existing = profiles[player.UserId]
 			if existing ~= nil then
-				-- Back before their last session was forgotten: carry on with it (and read the stored wallet if that never
-				-- worked).
+				-- Back before their last session was forgotten: carry on with what it had not saved, but read the stored
+				-- wallet again, since they may have been on another server meanwhile.
 				existing.player = player
+				existing.loaded = store == nil
 				publish(existing)
 				onOwned(player)
 				task.spawn(load, existing)
@@ -884,6 +909,7 @@ function Wallet.new(onOwned: (player: Player) -> (), options: Options?): Wallet
 				loading = false,
 				nextLoad = 0,
 				saving = false,
+				saveAgain = false,
 				lastSave = os.clock(),
 				failures = 0,
 			}

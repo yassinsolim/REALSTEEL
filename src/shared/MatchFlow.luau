@@ -124,6 +124,15 @@ function MatchFlow.winner(phase: number, winsA: number, winsB: number, final: bo
 	return if winsA > winsB then 1 else 2
 end
 
+-- How long the first round's fight must have gone on before walking out of a 1v1 loses it.
+local FORFEIT_FRAMES = 10 * FightConfig.SimHz
+
+-- Whether walking out of an undecided 1v1 now loses it: once a round is over (`result` is kept until the next match), or
+-- the first has gone on for a while. Until then it counts for nobody, so nobody can feed another player quick wins.
+function MatchFlow.forfeitCounts(phase: number, phaseFrame: number, result: number): boolean
+	return result ~= Result.None or (phase == Phase.Fight and phaseFrame >= FORFEIT_FRAMES)
+end
+
 local function endRound(match: Match, a: FightSim.Fighter, b: FightSim.Fighter)
 	local knockedA = a.state == FightSim.State.KO
 	local knockedB = b.state == FightSim.State.KO

@@ -262,15 +262,15 @@ if scenario == "bot" then
 	end
 	randomMix()
 elseif scenario == "match" then
+	-- After the match is decided and the result has been up for a few seconds, both ask for a rematch.
+	task.spawn(function()
+		while number(ring.match, "Phase") ~= 5 and not stopped() do
+			task.wait(0.2)
+		end
+		task.wait(3)
+		menu:FireServer("rematch")
+	end)
 	if slot == 1 then
-		-- After the match is decided and the result has been up for a few seconds, ask for a rematch.
-		task.spawn(function()
-			while number(ring.match, "Phase") ~= 5 and not stopped() do
-				task.wait(0.2)
-			end
-			task.wait(3)
-			menu:FireServer("rematch")
-		end)
 		aggressor()
 	else
 		while not stopped() do

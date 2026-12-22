@@ -290,10 +290,16 @@ local function startAttack(fighter: Fighter, moveId: number, dirX: number, dirZ:
 	fighter.actionBuffer = 0
 end
 
+-- One stick axis within -1..1. It comes from the client, and a value that is not a number would get past every
+-- comparison after it: it would stick to the position and overlap any hitbox.
+local function axis(value: number): number
+	return if value == value then math.clamp(value, -1, 1) else 0
+end
+
 -- Dashes toward the held direction, or backs off when nothing is held.
 local function startDash(fighter: Fighter, input: Input)
-	local forward = math.clamp(input.moveZ, -1, 1)
-	local side = math.clamp(input.moveX, -1, 1)
+	local forward = axis(input.moveZ)
+	local side = axis(input.moveX)
 	local length = math.sqrt(forward * forward + side * side)
 	if length < 0.3 then
 		forward = -1
@@ -469,8 +475,8 @@ local function advance(fighter: Fighter, input: Input, dirX: number, dirZ: numbe
 	end
 	fighter.state = State.Idle
 
-	local forward = math.clamp(input.moveZ, -1, 1)
-	local side = math.clamp(input.moveX, -1, 1)
+	local forward = axis(input.moveZ)
+	local side = axis(input.moveX)
 	local length = math.sqrt(forward * forward + side * side)
 	if length > 1 then
 		forward /= length
@@ -703,15 +709,31 @@ local function progressThrow(thrower: Fighter, thrown: Fighter, combat: boolean,
 	thrown.vz = dirZ * knockback
 end
 
-local function clampToRing(fighter: Fighter)
+-- Keeps a fighter inside the ropes and says whether they held it back.
+local function clampToRing(fighter: Fighter): boolean
 	-- The margin keeps quantization rounding from nudging a fighter back outside the ring.
 	local maxRadius = FightConfig.RingRadius - FightConfig.BodyRadius - 2 / FightConfig.Quantum
 	local radius = math.sqrt(fighter.x * fighter.x + fighter.z * fighter.z)
-	if radius > maxRadius then
-		local scale = maxRadius / radius
-		fighter.x *= scale
-		fighter.z *= scale
+	if radius <= maxRadius then
+		return false
 	end
+	local scale = maxRadius / radius
+	fighter.x *= scale
+	fighter.z *= scale
+	return true
+end
+
+-- Moves the fighters apart until they no longer overlap. `shareA` is how much of the way A goes, B goes the rest.
+local function separate(a: Fighter, b: Fighter, shareA: number)
+	local dirX, dirZ, dist = direction(a, b)
+	local gap = FightConfig.MinSeparation - dist
+	if gap <= 0 then
+		return
+	end
+	a.x -= dirX * gap * shareA
+	a.z -= dirZ * gap * shareA
+	b.x += dirX * gap * (1 - shareA)
+	b.z += dirZ * gap * (1 - shareA)
 end
 
 local function integrate(a: Fighter, b: Fighter)
@@ -721,17 +743,17 @@ local function integrate(a: Fighter, b: Fighter)
 	b.x += b.vx * dt
 	b.z += b.vz * dt
 
-	local dirX, dirZ, dist = direction(a, b)
-	if dist < FightConfig.MinSeparation then
-		local push = (FightConfig.MinSeparation - dist) / 2
-		a.x -= dirX * push
-		a.z -= dirZ * push
-		b.x += dirX * push
-		b.z += dirZ * push
+	separate(a, b, 0.5)
+	local heldA = clampToRing(a)
+	local heldB = clampToRing(b)
+	if heldA or heldB then
+		-- The ropes pushed a fighter back into the other, so whoever stands farther from them makes the room.
+		local radiusA = a.x * a.x + a.z * a.z
+		local radiusB = b.x * b.x + b.z * b.z
+		separate(a, b, if radiusA < radiusB then 1 elseif radiusB < radiusA then 0 else 0.5)
+		clampToRing(a)
+		clampToRing(b)
 	end
-
-	clampToRing(a)
-	clampToRing(b)
 	a.x = quantize(a.x)
 	a.z = quantize(a.z)
 	b.x = quantize(b.x)
