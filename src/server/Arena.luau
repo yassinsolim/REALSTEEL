@@ -83,7 +83,8 @@ local function buildRing(model: Model)
 	local canvasColor = Color3.fromRGB(50, 57, 84)
 	Build.disc(model, "Canvas", radius + 0.9, ground, 0.6, canvasColor, Enum.Material.SmoothPlastic)
 	Build.ringLine(model, "CanvasEdge", radius - 0.6, 0.18, ground, TEAL, canvasColor, Enum.Material.SmoothPlastic)
-	Build.ringLine(model, "CanvasCenter", 3.4, 0.14, ground, ICE, canvasColor, Enum.Material.SmoothPlastic)
+	-- The edge line's cover reaches all the way in, so the center line goes on top of it, and the start marks above both.
+	Build.ringLine(model, "CanvasCenter", 3.4, 0.14, ground + 0.04, ICE, canvasColor, Enum.Material.SmoothPlastic)
 
 	-- Start marks, one per fighter, in their team colors.
 	for index, color in { TEAM_BLUE, TEAM_RED } do
@@ -92,7 +93,7 @@ local function buildRing(model: Model)
 			model,
 			"StartMark" .. index,
 			Vector3.new(0.05, 2.4, 2.4),
-			CFrame.new(x, ground + 0.03, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			CFrame.new(x, ground + 0.07, 0) * CFrame.Angles(0, 0, math.rad(90)),
 			color,
 			Enum.Material.Neon,
 			Enum.PartType.Cylinder
