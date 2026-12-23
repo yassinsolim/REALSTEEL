@@ -28,15 +28,19 @@ local function load(name: string, id: number): Folder?
 
 	local template = Instance.new("Folder")
 	template.Name = name
+	-- Every mesh is moved out before anything is cleared away: a mesh can sit under another one, and clearing that one
+	-- first would destroy it.
 	for _, descendant in model:GetDescendants() do
 		if descendant:IsA("MeshPart") then
 			descendant.Anchored = true
 			descendant.CanCollide = false
 			descendant.CanQuery = false
 			descendant.CanTouch = false
-			descendant:ClearAllChildren()
 			descendant.Parent = template
 		end
+	end
+	for _, mesh in template:GetChildren() do
+		mesh:ClearAllChildren()
 	end
 	model:Destroy()
 	local count = #template:GetChildren()
