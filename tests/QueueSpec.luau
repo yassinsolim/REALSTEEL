@@ -413,5 +413,30 @@ return function(): (number, { string })
 		check("and practice the pit left", started(RingQueue.start(queue, 6)) == "3=bot:505")
 	end
 
+	do
+		-- A pair waiting for a hall full of training: the session that has run longest makes room, whichever ring it is in.
+		local queue = RingQueue.new({
+			{ versus = true, solo = true, rank = 2 },
+			{ versus = true, solo = true, rank = 1 },
+			{ versus = true, solo = true, rank = 1 },
+		})
+		for at, id in { A, B, C } do
+			RingQueue.join(queue, id, "training", 0, at)
+			RingQueue.start(queue, at)
+		end
+		RingQueue.joinPair(queue, D, E, 10)
+		RingQueue.updateDeadlines(queue, 10, 45)
+		local longest = RingQueue.sessionOf(queue, A)
+		local ending = 0
+		for _, session in queue.sessions do
+			ending += if session.deadline ~= nil then 1 else 0
+		end
+		check(
+			"a pair waiting ends the training that has run longest",
+			longest ~= nil and longest.deadline == 55 and ending == 1,
+			ending
+		)
+	end
+
 	return passed, failures
 end

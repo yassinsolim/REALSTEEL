@@ -138,6 +138,12 @@ return function(): (number, { string })
 		check("which stays for the day", kept.ids[1] == state.ids[1] and kept.ids[3] == state.ids[3])
 		local tomorrow = Contracts.forDay(state, userId, TODAY + 1)
 		check("and is replaced the next day", tomorrow.day == TODAY + 1 and tomorrow.progress[1] == 0)
+		local behind = Contracts.forDay(tomorrow, userId, TODAY)
+		check(
+			"a server still on yesterday keeps the new day's set",
+			behind.day == TODAY + 1 and table.concat(behind.ids, " ") == table.concat(tomorrow.ids, " ")
+		)
+		check("but not one from days ahead", Contracts.forDay(tomorrow, userId, TODAY - 1).day == TODAY - 1)
 
 		-- Which matches count: a fixed set to check against.
 		local fixed: Contracts.State =

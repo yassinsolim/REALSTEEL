@@ -6,7 +6,8 @@
 -- bots put on an exhibition in it, so there is always a fight to watch.
 --
 -- What the clients need to know is published as attributes, none of them on a predicted core, where every change would
--- roll the clients back: per ring on a folder named after it in `state` (Session, NextUp, RematchOpen, HandoverAt), the
+-- roll the clients back: per ring on a folder named after it in `state` (Session, NextUp, RematchOpen, RematchBy (the
+-- UserId of a player who has asked for a rematch their rival has yet to agree to, or 0), HandoverAt), the
 -- number waiting on `state` itself, and each player's place on the Player (QueueMode, QueueLevel, QueueAhead, QueueAlone,
 -- QueueRival, the name of the player they asked to fight on the 1V1 pads or "", InRing, and Ring, the number of the ring
 -- they are in or 0).
@@ -19,12 +20,14 @@ local Workspace = game:GetService("Workspace")
 local BotBrain = require(ReplicatedStorage.Shared.BotBrain)
 local MatchFlow = require(ReplicatedStorage.Shared.MatchFlow)
 local RingQueue = require(ReplicatedStorage.Shared.RingQueue)
+local Standings = require(ReplicatedStorage.Shared.Standings)
 local Garage = require(script.Parent.Garage)
 local Ring = require(script.Parent.Ring)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
 export type Rings = {
-	-- A request from the Menu remote: "bot" (with a level), "training", "versus", "leave", "rematch" or "menu" (leave).
+	-- A request from the Menu remote: "bot" (with a level), "training", "versus", "unqueue" (leave the line, never a
+	-- ring), "leave" or "menu" (leave the ring or the line) or "rematch".
 	request: (player: Player, action: string, level: number?) -> (),
 	-- Two players asked for a 1v1 against each other on the 1V1 pads; `first` takes the first seat.
 	pair: (first: Player, second: Player) -> (),
@@ -70,7 +73,7 @@ end
 local function nameOf(id: number): string
 	local player = Players:GetPlayerByUserId(id)
 	local name = if player ~= nil then player.DisplayName else "PLAYER"
-	return string.upper(string.sub(name, 1, NAME_LENGTH))
+	return Standings.shortName(name, NAME_LENGTH)
 end
 
 function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Instance, onMatchEnded: MatchEnded?): Rings
@@ -110,8 +113,9 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 
 	-- Reports the ring's match once: when it has reached its end, when it is torn down (`final`: someone walks out or
 	-- drops out of the game, or the server shuts down) with its last round already won, or, when `quitter` walks out of
-	-- a 1v1 that is still undecided, as lost by them; one who `droppedOut` of the game loses it only after DROPOUT_GRACE.
-	-- A bot match or training left before it is won counts for nothing. Never yields, so whoever called it carries on
+	-- a 1v1 that is still undecided but far enough along to count (see MatchFlow.forfeitCounts), as lost by them; one who
+	-- `droppedOut` of the game loses it only after DROPOUT_GRACE. A bot match or training left before it is won counts
+	-- for nothing, and so does a 1v1 left at its very start. Never yields, so whoever called it carries on
 	-- with the ring as it was.
 	local function settle(ring: Ring.Ring, quitter: Player?, final: boolean?, droppedOut: boolean?)
 		if closed or (ring.mode ~= "bot" and ring.mode ~= "versus") then
@@ -124,9 +128,10 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 		local match = ring.world.match
 		local winsA = match:GetAttribute("WinsA")
 		local winsB = match:GetAttribute("WinsB")
-		local phase = match:GetAttribute("Phase")
+		local phaseValue = match:GetAttribute("Phase")
+		local phase = if type(phaseValue) == "number" then phaseValue else MatchFlow.Phase.Lobby
 		local winner = MatchFlow.winner(
-			if type(phase) == "number" then phase else MatchFlow.Phase.Lobby,
+			phase,
 			if type(winsA) == "number" then winsA else 0,
 			if type(winsB) == "number" then winsB else 0,
 			final == true or quitter ~= nil
@@ -134,7 +139,16 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 		local forfeit = false
 		if winner == nil and quitter ~= nil and ring.mode == "versus" then
 			local seat = Ring.seatOf(ring, quitter)
-			if seat ~= nil then
+			local phaseFrame = match:GetAttribute("PhaseFrame")
+			local result = match:GetAttribute("Result")
+			if
+				seat ~= nil
+				and MatchFlow.forfeitCounts(
+					phase,
+					if type(phaseFrame) == "number" then phaseFrame else 0,
+					if type(result) == "number" then result else MatchFlow.Result.None
+				)
+			then
 				winner = 3 - seat
 				forfeit = true
 			end
@@ -185,7 +199,15 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 			local board = boards[index]
 			setIfChanged(board, "Session", if ring.mode == "idle" then "" else ring.mode)
 			setIfChanged(board, "NextUp", describe(RingQueue.nextFor(queue, index)))
-			setIfChanged(board, "RematchOpen", ring.overSince ~= nil and RingQueue.canRematch(queue, index))
+			local rematchOpen = ring.overSince ~= nil and RingQueue.canRematch(queue, index)
+			local asker: Player? = nil
+			if rematchOpen then
+				for seat in ring.rematch do
+					asker = ring.owners[seat]
+				end
+			end
+			setIfChanged(board, "RematchOpen", rematchOpen)
+			setIfChanged(board, "RematchBy", if asker ~= nil then asker.UserId else 0)
 			local session = queue.sessions[index]
 			local remaining: number? = nil
 			if session ~= nil then
@@ -220,6 +242,14 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 		end
 	end
 
+	-- Seats everyone a free ring can take, and gives the trainings someone still waits for their time to go.
+	local function handOut(at: number)
+		for _, session in RingQueue.start(queue, at) do
+			startSession(session)
+		end
+		RingQueue.updateDeadlines(queue, at, TRAINING_GRACE)
+	end
+
 	local function step()
 		local at = os.clock()
 		for _, ring in rings do
@@ -227,7 +257,9 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 			settle(ring, nil)
 		end
 
-		RingQueue.updateDeadlines(queue, at, TRAINING_GRACE)
+		-- The free rings are handed out first and again after each one that ends, so nobody is moved out of a ring for
+		-- someone who can have another.
+		handOut(at)
 		for index, ring in rings do
 			local session = queue.sessions[index]
 			if session ~= nil then
@@ -236,13 +268,11 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 				local finished = session.mode ~= "training" and over ~= nil and at - over >= lingerFor(index)
 				if finished or (deadline ~= nil and at >= deadline) then
 					endSession(index)
+					handOut(at)
 				end
 			end
 		end
 
-		for _, session in RingQueue.start(queue, at) do
-			startSession(session)
-		end
 		for index, ring in rings do
 			if queue.sessions[index] == nil and ring.spec.exhibitions then
 				local over = ring.overSince
@@ -270,15 +300,22 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 			RingQueue.join(queue, id, "versus", 0, at)
 		elseif action == "leave" or action == "menu" then
 			if session ~= nil then
-				-- Walking out of a 1v1 that is still on loses it (see settle).
+				-- Walking out of a 1v1 that is under way loses it (see settle).
 				endSession(session.ring, player)
 			else
 				RingQueue.leave(queue, id)
 			end
+		elseif action == "unqueue" then
+			-- The line's own button: pressed just as the player's turn comes, it must not cost them the match.
+			RingQueue.leave(queue, id)
 		elseif action == "rematch" then
 			if session ~= nil then
 				local ring = rings[session.ring]
-				if ring.overSince ~= nil and RingQueue.canRematch(queue, session.ring) then
+				if
+					ring.overSince ~= nil
+					and RingQueue.canRematch(queue, session.ring)
+					and Ring.askRematch(ring, player)
+				then
 					-- The finished match is settled first, so the rematch can never count it again.
 					settle(ring, nil)
 					Ring.restart(ring)
@@ -331,7 +368,7 @@ function Rings.new(world: WorldBuilder.World, garage: Garage.Garage, state: Inst
 			return RingQueue.inSession(queue, player.UserId)
 		end,
 		remove = function(player: Player)
-			-- Dropping out of a 1v1 that is still on loses it, like walking out does, once it is clear the server is not
+			-- Dropping out of a 1v1 that is under way loses it, like walking out does, once it is clear the server is not
 			-- shutting down (see DROPOUT_GRACE).
 			local session = RingQueue.sessionOf(queue, player.UserId)
 			if session ~= nil then

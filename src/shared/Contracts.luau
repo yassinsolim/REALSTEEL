@@ -120,14 +120,22 @@ function Contracts.picks(userId: number, day: number): { Contract }
 	return picked
 end
 
--- A player's contracts for `day`: the stored ones if they are for that day, a fresh set otherwise.
+-- A player's contracts for `day`: the stored ones if they are for that day, a fresh set otherwise. Stored ones a day ahead
+-- are kept too: servers do not turn to the new day at the same moment, and one that is behind must not hand out (and pay)
+-- the old day's contracts again.
 function Contracts.forDay(raw: unknown, userId: number, day: number): State
 	if type(raw) == "table" then
 		local source = raw :: { [string]: unknown }
 		local ids = source.ids
 		local progress = source.progress
-		if source.day == day and type(ids) == "table" and type(progress) == "table" then
-			local state: State = { day = day, ids = {}, progress = {}, bonus = source.bonus == true }
+		local ahead = source.day == day + 1
+		if (source.day == day or ahead) and type(ids) == "table" and type(progress) == "table" then
+			local state: State = {
+				day = if ahead then day + 1 else day,
+				ids = {},
+				progress = {},
+				bonus = source.bonus == true,
+			}
 			for index, id in ids :: { unknown } do
 				local contract = Contracts.get(id)
 				local count = (progress :: { unknown })[index]
@@ -152,6 +160,22 @@ function Contracts.forDay(raw: unknown, userId: number, day: number): State
 		table.insert(state.progress, 0)
 	end
 	return state
+end
+
+-- Of two copies of a player's contracts, the one to go on with. The later day wins; the same contracts keep the most
+-- progress either copy has, so nothing finished (and paid) becomes unfinished again.
+function Contracts.latest(old: State, new: State): State
+	if old.day ~= new.day then
+		return if old.day > new.day then old else new
+	end
+	if table.concat(old.ids, " ") ~= table.concat(new.ids, " ") then
+		return new
+	end
+	local progress: { number } = {}
+	for index in new.ids do
+		progress[index] = math.max(old.progress[index] or 0, new.progress[index] or 0)
+	end
+	return { day = new.day, ids = table.clone(new.ids), progress = progress, bonus = old.bonus or new.bonus }
 end
 
 local function counts(contract: Contract, event: Event): boolean

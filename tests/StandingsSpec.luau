@@ -163,5 +163,15 @@ return function(): (number, { string })
 		check("an empty board is empty", #Standings.rank({}, 10) == 0)
 	end
 
+	do
+		check("a short name is only put in capitals", Standings.shortName("Alex", 16) == "ALEX")
+		check("a long one is cut", Standings.shortName("AVeryLongDisplayName", 14) == "AVERYLONGDISPL")
+		-- 13 letters and an accented one, which takes two bytes, then more.
+		local cut = Standings.shortName("abcdefghijklm\u{E9}xyz", 14)
+		check("never through a character", utf8.len(cut) == 14 and cut == "ABCDEFGHIJKLM\u{E9}", cut)
+		local whole = Standings.shortName("\u{65E5}\u{672C}\u{8A9E}", 14)
+		check("a name counts in characters", whole == "\u{65E5}\u{672C}\u{8A9E}", whole)
+	end
+
 	return passed, failures
 end

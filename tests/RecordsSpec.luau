@@ -1,9 +1,9 @@
 --!strict
 
--- Studio-only checks of the server's records (src/server/Records.luau): results counted and written as additions, the
--- champion's title changing hands and falling vacant, and the leaderboards read from the all-time stores or, when those
--- cannot be reached, ranked from the server's own players. It runs against stand-in stores and stand-in players, so it
--- needs no game. From the command bar in Edit mode:
+-- Checks of the server's records (src/server/Records.luau): results counted and written as additions, the champion's
+-- title changing hands and falling vacant, and the leaderboards read from the all-time stores or, when those cannot be
+-- reached, ranked from the server's own players. It runs against stand-in stores and stand-in players, so it needs no
+-- game: scripts/run-specs.ps1 runs it without Studio. From the command bar in Edit mode:
 --   require(game.ReplicatedStorage.Tests.RecordsSpec:Clone())()
 
 local HttpService = game:GetService("HttpService")

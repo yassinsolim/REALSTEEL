@@ -1,8 +1,8 @@
 --!strict
 
--- Studio-only checks of the server's garage (src/server/Garage.luau): what it does with what a client sends, how it
--- keeps and loads a profile, and that it publishes and reports changes. It runs against a stand-in DataStore and stand-in
--- players, so it needs no game. From the command bar in Edit mode:
+-- Checks of the server's garage (src/server/Garage.luau): what it does with what a client sends, how it keeps and loads a
+-- profile, and that it publishes and reports changes. It runs against a stand-in DataStore and stand-in players, so it
+-- needs no game: scripts/run-specs.ps1 runs it without Studio. From the command bar in Edit mode (about half a minute):
 --   require(game.ReplicatedStorage.Tests.GarageServerSpec:Clone())()
 -- (clone it so an edit is not hidden by a cached result).
 
@@ -25,13 +25,16 @@ local function newPlayer(userId: number): any
 	return player
 end
 
--- Anything with GetAsync and SetAsync. `delay` makes a read slow; `failWrites` makes a write throw.
+-- Anything with GetAsync and SetAsync. `delay` makes a read slow; `failReads` makes a read throw, `failWrites` a write.
 local function newStore(): any
-	local store: any = { data = {}, reads = 0, writes = 0, delay = 0, failWrites = false }
+	local store: any = { data = {}, reads = 0, writes = 0, delay = 0, failReads = false, failWrites = false }
 	function store:GetAsync(key: string): any
 		store.reads += 1
 		if store.delay > 0 then
 			task.wait(store.delay)
+		end
+		if store.failReads then
+			error("the store cannot be read")
 		end
 		return store.data[key]
 	end
@@ -305,6 +308,56 @@ return function(): (number, { string })
 			task.wait(0.5)
 			check("a pick made before the load finished is kept", Loadout.decode((sixth.codes(p6))).chassis == 5)
 			check("and the end of the load is still reported", #sixthChanged >= 2, #sixthChanged)
+		end
+
+		-- One early pick is laid over the saved garage, not written in its place.
+		do
+			local store = newStore()
+			store.data.u12 = { v = 1, chassis = 4, arms = 3, core = 2, legs = 3, armor = 3, accent = 2 }
+			store.delay = 0.3
+			local garage = newGarage(store)
+			local player = newPlayer(12)
+			garage.add(player)
+			task.wait(0.05)
+			garage.handle(player, "set", { accent = 5 })
+			task.wait(0.5)
+			local loadoutCode, lookCode = garage.codes(player)
+			local look = Looks.decode(lookCode)
+			check(
+				"an early pick keeps the rest of the saved garage",
+				loadoutCode == Loadout.encode({ chassis = 4, arms = 3, core = 2, legs = 3 })
+					and look.armor == 3
+					and look.accent == 5,
+				`{loadoutCode} {look.armor} {look.accent}`
+			)
+			garage.saveAll()
+			check("and is saved with it", store.data.u12.chassis == 4 and store.data.u12.accent == 5)
+		end
+
+		-- A garage that cannot be read is never written over, and is read again later. (This one waits half a minute.)
+		do
+			local store = newStore()
+			store.data.u13 = { v = 1, chassis = 4, arms = 3, core = 2, legs = 3, armor = 3, accent = 2 }
+			store.failReads = true
+			local garage, changed = newGarage(store)
+			local player = newPlayer(13)
+			garage.add(player)
+			garage.handle(player, "set", { accent = 5 })
+			task.wait(7)
+			check("the end of the failed tries is reported", #changed == 2, #changed)
+			garage.saveAll()
+			check("nothing is saved over a garage that could not be read", store.writes == 0, store.writes)
+			store.failReads = false
+			task.wait(22)
+			check(
+				"it is read once the store works again",
+				(garage.codes(player)) == Loadout.encode({ chassis = 4, arms = 3, core = 2, legs = 3 })
+			)
+			garage.saveAll()
+			check(
+				"and saved with the early pick",
+				store.data.u13.chassis == 4 and store.data.u13.armor == 3 and store.data.u13.accent == 5
+			)
 		end
 
 		-- Two players do not share anything.

@@ -1,8 +1,9 @@
 --!strict
 
--- Studio-only checks of the server's wallets (src/server/Wallet.luau): coins paid for matches, items bought with coins,
--- Robux purchases granted once and only once, and saves that add up whatever else writes to the store. It runs against a
--- stand-in DataStore and stand-in players, so it needs no game. From the command bar in Edit mode:
+-- Checks of the server's wallets (src/server/Wallet.luau): coins paid for matches, items bought with coins, Robux
+-- purchases granted once and only once, and saves that add up whatever else writes to the store. It runs against a
+-- stand-in DataStore and stand-in players, so it needs no game: scripts/run-specs.ps1 runs it without Studio. From the
+-- command bar in Edit mode:
 --   require(game.ReplicatedStorage.Tests.WalletSpec:Clone())()
 -- (clone it so an edit is not hidden by a cached result).
 
@@ -38,9 +39,18 @@ end
 
 -- Anything with GetAsync and UpdateAsync, holding copies like a real store. `failReads` makes that many reads throw;
 -- `failNext` makes that many writes throw before anything is written; `loseNextReply` lets the next write land and then
--- throws, like a reply that never arrived.
+-- throws, like a reply that never arrived (`failAfter` more writes fail after it); `delay` makes a write slow.
 local function newStore(): any
-	local store: any = { data = {}, reads = 0, writes = 0, failReads = 0, failNext = 0, loseNextReply = false }
+	local store: any = {
+		data = {},
+		reads = 0,
+		writes = 0,
+		failReads = 0,
+		failNext = 0,
+		loseNextReply = false,
+		failAfter = 0,
+		delay = 0,
+	}
 	function store:GetAsync(key: string): any
 		store.reads += 1
 		if store.failReads > 0 then
@@ -50,6 +60,9 @@ local function newStore(): any
 		return copyOf(store.data[key])
 	end
 	function store:UpdateAsync(key: string, transform: (old: any) -> any): any
+		if store.delay > 0 then
+			task.wait(store.delay)
+		end
 		if store.failNext > 0 then
 			store.failNext -= 1
 			error("the store is down")
@@ -61,6 +74,7 @@ local function newStore(): any
 		end
 		if store.loseNextReply then
 			store.loseNextReply = false
+			store.failNext = store.failAfter
 			error("the reply was lost")
 		end
 		return copyOf(if result ~= nil then result else store.data[key])
@@ -103,7 +117,7 @@ return function(): (number, { string })
 	local Granted = Enum.ProductPurchaseDecision.PurchaseGranted
 	local NotYet = Enum.ProductPurchaseDecision.NotProcessedYet
 
-	local function newWallet(store: any?): (any, { any })
+	local function newWallet(store: any?, session: string?): (any, { any })
 		local reported: { any } = {}
 		local remote = Instance.new("RemoteEvent")
 		table.insert(remotes, remote)
@@ -115,7 +129,7 @@ return function(): (number, { string })
 			background = false,
 			retryDelay = 0,
 			reloadDelay = 0,
-			session = "spec",
+			session = session or "spec",
 		})
 		table.insert(wallets, wallet)
 		return wallet, reported
@@ -138,7 +152,7 @@ return function(): (number, { string })
 		-- Loading: what is stored is published, cleaned of what the shop does not sell.
 		do
 			local store = newStore()
-			store.data.u1 = { v = 1, coins = 300, owned = { "crest.crown", "hat.party", 7 } }
+			store.data.u1 = { v = 1, coins = 300, owned = { "crest.crown", "hat.party", 7 } :: { any } }
 			local wallet, reported = newWallet(store)
 			local player = newPlayer(1)
 			wallet.add(player)
@@ -705,6 +719,118 @@ return function(): (number, { string })
 					and table.find(store.data.u50.owned, "crest.crown") ~= nil
 					and table.find(store.data.u50.owned, "crest.mohawk") ~= nil,
 				store.data.u50.coins
+			)
+		end
+
+		-- Back before their last save went through, after playing elsewhere: the stored wallet is read again, and what this
+		-- server had not saved is added to it.
+		do
+			local store = newStore()
+			store.data.u60 = { v = 1, coins = 100, owned = {} }
+			local wallet = newWallet(store)
+			local first = newPlayer(60)
+			wallet.add(first)
+			task.wait(0.05)
+			wallet.matchEnded("bot", 3, { first }, 1)
+			store.failNext = 1000
+			wallet.remove(first)
+			task.wait(0.05)
+			store.data.u60 = { v = 1, coins = 700, owned = { "crest.crown" } }
+			local back = newPlayer(60)
+			wallet.add(back)
+			task.wait(0.05)
+			check(
+				"a player who comes back sees what they did on another server",
+				wallet.owns(back, "crest.crown") and wallet.coins(back) == 700 + Shop.Rewards.botWin[3],
+				wallet.coins(back)
+			)
+			store.failNext = 0
+			wallet.saveAll()
+			check(
+				"and nothing they earned here is lost",
+				store.data.u60.coins == 700 + Shop.Rewards.botWin[3],
+				store.data.u60.coins
+			)
+		end
+
+		-- The same, when the save had landed and only its reply was lost: it is not counted twice.
+		do
+			local store = newStore()
+			local wallet = newWallet(store)
+			local first = newPlayer(61)
+			wallet.add(first)
+			task.wait(0.05)
+			wallet.matchEnded("bot", 3, { first }, 1)
+			store.loseNextReply = true
+			store.failAfter = 1000
+			wallet.remove(first)
+			task.wait(0.05)
+			local back = newPlayer(61)
+			wallet.add(back)
+			task.wait(0.05)
+			check(
+				"a save that landed unheard is not shown twice",
+				wallet.coins(back) == Shop.Rewards.botWin[3],
+				wallet.coins(back)
+			)
+		end
+
+		-- Two servers with the same player: the one whose save comes in late does not take the rewards' records back.
+		do
+			local store = newStore()
+			local late, now = newWallet(store, "late"), newWallet(store, "now")
+			local before, after = newPlayer(62), newPlayer(62)
+			late.add(before)
+			task.wait(0.05)
+			local ids = { "play3", "botwin1", "win1" }
+			late.apply(before, {
+				coins = 5,
+				state = {
+					daily = { day = 100, streak = 4 },
+					contracts = { day = 100, ids = ids, progress = { 1, 1, 0 }, bonus = false },
+				},
+			})
+			now.add(after)
+			task.wait(0.05)
+			now.apply(after, {
+				coins = 7,
+				state = {
+					daily = { day = 101, streak = 1 },
+					contracts = { day = 100, ids = ids, progress = { 3, 0, 1 }, bonus = true },
+				},
+			}, true)
+			task.wait(0.05)
+			late.remove(before)
+			task.wait(0.05)
+			local state = store.data.u62.state
+			check("both servers' coins are saved", store.data.u62.coins == 12, store.data.u62.coins)
+			check("a late save does not make the daily reward ready again", state.daily.day == 101, state.daily.day)
+			check(
+				"nor take back a contract's progress or its bonus",
+				state.contracts.progress[1] == 3
+					and state.contracts.progress[2] == 1
+					and state.contracts.progress[3] == 1
+					and state.contracts.bonus,
+				table.concat(state.contracts.progress, ",")
+			)
+		end
+
+		-- An urgent change made while a save is on its way goes straight after it.
+		do
+			local store = newStore()
+			local wallet = newWallet(store)
+			local player = newPlayer(63)
+			wallet.add(player)
+			task.wait(0.05)
+			store.delay = 0.3
+			wallet.apply(player, { coins = 10 }, true)
+			task.wait(0.1)
+			wallet.apply(player, { coins = 20 }, true)
+			task.wait(0.7)
+			check(
+				"an urgent change does not wait for the next batch",
+				store.data.u63 ~= nil and store.data.u63.coins == 30,
+				if store.data.u63 ~= nil then store.data.u63.coins else "nothing saved"
 			)
 		end
 

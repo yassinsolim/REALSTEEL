@@ -9,6 +9,7 @@ local FightConfig = require(ReplicatedStorage.Shared.FightConfig)
 local FightSim = require(ReplicatedStorage.Shared.FightSim)
 local FrameData = require(ReplicatedStorage.Shared.FrameData)
 local Loadout = require(ReplicatedStorage.Shared.Loadout)
+local Simulation = require(ReplicatedStorage.Shared.Simulation)
 
 local State = FightSim.State
 local jab = FightConfig.Moves[FightConfig.JabMoveId]
@@ -868,6 +869,78 @@ return function(): (number, { string })
 		check("fighters pushed apart to minimum separation", d.x - c.x >= FightConfig.MinSeparation - 1e-3, d.x - c.x)
 	end
 
+	-- At the ropes there is only one way to push: whoever has room behind it gives way, however the pair gets there.
+	do
+		local a, b = pair(10, 13.8)
+		local closest = math.huge
+		for frame = 1, 200 do
+			FightSim.step(a, b, input({ moveZ = 1, dash = frame % 20 == 1 }), neutral)
+			closest = math.min(closest, b.x - a.x)
+		end
+		check("a cornered fighter is not walked or dashed into", closest >= FightConfig.MinSeparation - 0.01, closest)
+
+		local seed = 20261215
+		local function roll(): number
+			seed = (seed * 1103515245 + 12345) % 2147483648
+			return seed / 2147483648
+		end
+		local maxRadius = FightConfig.RingRadius - FightConfig.BodyRadius
+		local overlap, outside = math.huge, 0
+		for _ = 1, 60 do
+			local angle = roll() * 2 * math.pi
+			local c = FightSim.newFighter(math.cos(angle) * 9, math.sin(angle) * 9)
+			local d = FightSim.newFighter(math.cos(angle) * 13, math.sin(angle) * 13)
+			local walkC, walkD = input(), input()
+			for frame = 1, 240 do
+				if frame % 15 == 1 then
+					walkC.moveX, walkC.moveZ = math.floor(roll() * 3) - 1, math.floor(roll() * 2)
+					walkD.moveX, walkD.moveZ = math.floor(roll() * 3) - 1, math.floor(roll() * 3) - 1
+				end
+				walkC.dash = roll() < 0.05
+				walkD.dash = roll() < 0.05
+				FightSim.step(c, d, walkC, walkD)
+				local dx, dz = d.x - c.x, d.z - c.z
+				overlap = math.min(overlap, math.sqrt(dx * dx + dz * dz))
+				outside = math.max(outside, math.sqrt(c.x * c.x + c.z * c.z), math.sqrt(d.x * d.x + d.z * d.z))
+			end
+		end
+		check("fighters never overlap along the ropes", overlap >= FightConfig.MinSeparation - 0.01, overlap)
+		check("and neither is pushed out of the ring", outside <= maxRadius, outside)
+	end
+
+	-- The stick comes from the client. A value that is not a number would stick to the position and hit from anywhere.
+	do
+		local nan = 0 / 0
+		local a, b = pair(-10, 10)
+		FightSim.step(a, b, input({ moveX = nan, moveZ = nan }), neutral)
+		check("a stick that is not a number does not move a fighter", a.x == -10 and a.z == 0, `{a.x} {a.z}`)
+		FightSim.step(a, b, input({ moveX = nan, moveZ = nan, dash = true }), neutral)
+		stepMany(a, b, 20)
+		check("nor break its dash", a.x == a.x and a.z == a.z and a.dashFwd == -1, `{a.x} {a.z} {a.dashFwd}`)
+		FightSim.step(a, b, input({ moveZ = math.huge }), neutral)
+		check("and an endless one walks at walking speed", a.vx == a.stats.walkForward, a.vx)
+	end
+
+	-- Recovery ends on one frame a held guard does not cover yet, so a blocked straight (-9) loses to the jab that lands
+	-- 9 frames after the defender is free, and a blocked snap kick (-7) does not.
+	do
+		local function answered(button: InputSpec): number
+			local a, b = pair(-1.6, 1.6)
+			button.guard = true
+			FightSim.step(a, b, input(button), input({ guard = true }))
+			for _ = 1, 90 do
+				local free = b.state == State.Blockstun and b.hitstop == 0 and b.stun - b.stateFrame <= 2
+				FightSim.step(a, b, input({ guard = true }), input({ jab = free, guard = not free }))
+				if a.state == State.Hitstun or a.state == State.Blockstun then
+					return a.state
+				end
+			end
+			return State.Idle
+		end
+		check("a jab punishes a blocked straight", answered({ straight = true }) == State.Hitstun)
+		check("a jab does not punish a blocked snap kick", answered({ leftKick = true }) == State.Blockstun)
+	end
+
 	do
 		local a, b = pair(-6, 6)
 		FightSim.step(a, b, input({ jab = true }), neutral)
@@ -920,6 +993,98 @@ return function(): (number, { string })
 		local a1, b1 = run()
 		local a2, b2 = run()
 		check("simulation is deterministic with every action", sameFighter(a1, a2) and sameFighter(b1, b2))
+	end
+
+	-- The engine rolls back and resimulates from the attributes alone, so everything a fight depends on has to survive
+	-- them: a client that guessed the opponent's inputs wrong and starts over from a snapshot ends up where the server is.
+	do
+		local function newCore(): any
+			local core: any = { attributes = {} }
+			function core:SetAttribute(name: string, value: any)
+				core.attributes[name] = value
+			end
+			function core:GetAttribute(name: string): any
+				return core.attributes[name]
+			end
+			return core
+		end
+		-- Presses that depend only on the frame, the seat and the seed, like the inputs a server received.
+		local function pressed(frame: number, seat: number, seed: number): FightSim.Input
+			local function chance(key: number, odds: number): boolean
+				local value = math.sin(frame * 12.9898 + seat * 78.233 + key * 37.719 + seed * 4.581) * 43758.5453
+				return value - math.floor(value) < odds
+			end
+			local value = math.sin(frame // 12 * 1000 + seat * 5.31 + seed) * 43758.5453
+			local turn = math.floor((value - math.floor(value)) * 9)
+			return input({
+				moveX = turn % 3 - 1,
+				moveZ = if turn // 3 == 0 then -1 else 1,
+				jab = chance(1, 0.04),
+				straight = chance(2, 0.04),
+				leftKick = chance(3, 0.02),
+				rightKick = chance(4, 0.02),
+				guard = turn % 3 == 1,
+				dash = chance(5, 0.02),
+				grab = chance(6, 0.02),
+			})
+		end
+		local options: FightSim.Options = { training = false, rounds = true, combat = true }
+		local function difference(a: FightSim.Fighter, b: FightSim.Fighter): string?
+			for key, value in a :: any do
+				if (b :: any)[key] ~= value then
+					return key
+				end
+			end
+			return nil
+		end
+
+		local wrong: string? = nil
+		local seen: { [number]: boolean } = {}
+		for seed = 1, 24 do
+			local a, b = pair(-3, 3)
+			local coreA, coreB = newCore(), newCore()
+			local codeA, codeB = seed * 5 % Loadout.codeCount() + 1, seed * 11 % Loadout.codeCount() + 1
+			coreA:SetAttribute("Loadout", codeA)
+			coreB:SetAttribute("Loadout", codeB)
+			a.stats, b.stats = Loadout.stats(codeA), Loadout.stats(codeB)
+			FightSim.reset(a, b)
+			for start = 0, 1180, 20 do
+				-- Little guard left, so guards break too.
+				a.guard, b.guard = math.min(a.guard, 60), math.min(b.guard, 60)
+				Simulation.writeState(coreA, a)
+				Simulation.writeState(coreB, b)
+				local guessA, guessB = pair(0, 1)
+				Simulation.readState(coreA, guessA)
+				Simulation.readState(coreB, guessB)
+				for frame = start + 1, start + 20 do
+					FightSim.step(guessA, guessB, pressed(frame, 1, seed), neutral, options)
+				end
+				Simulation.readState(coreA, guessA)
+				Simulation.readState(coreB, guessB)
+				wrong = wrong or difference(a, guessA) or difference(b, guessB)
+				for frame = start + 1, start + 20 do
+					local inputA, inputB = pressed(frame, 1, seed), pressed(frame, 2, seed)
+					FightSim.step(a, b, inputA, inputB, options)
+					FightSim.step(guessA, guessB, inputA, inputB, options)
+					seen[a.state], seen[b.state] = true, true
+					local key = difference(a, guessA) or difference(b, guessB)
+					if key ~= nil and wrong == nil then
+						wrong = `{key} at frame {frame} of fight {seed}`
+					end
+				end
+				if a.state == State.KO or b.state == State.KO then
+					FightSim.reset(a, b)
+				end
+			end
+		end
+		check("resimulating from the attributes reaches the server's state", wrong == nil, wrong)
+		local missing = {}
+		for name, state in State :: any do
+			if not seen[state] then
+				table.insert(missing, name)
+			end
+		end
+		check("and those fights go through every state", #missing == 0, table.concat(missing, ", "))
 	end
 
 	return passed, failures

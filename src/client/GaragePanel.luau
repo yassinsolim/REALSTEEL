@@ -783,8 +783,10 @@ function GaragePanel.new(options: Options): Panel
 	local opened = false
 	local tab = 1
 	local compact = false
-	-- Picks the server has not confirmed yet, since when, and until when the robot keeps wearing them after it has.
+	-- Picks the server has not confirmed yet (field by field), since when, and until when the robot keeps wearing them after
+	-- it has.
 	local dirty = false
+	local changed: { [string]: number } = {}
 	local dirtySince = 0
 	local holdUntil = 0
 	local lastSend = -math.huge
@@ -994,11 +996,23 @@ function GaragePanel.new(options: Options): Panel
 		end
 	end
 
+	-- Notes a pick: only the fields it changed are sent, so a pick made before the saved garage arrived does not write the
+	-- stock one over the rest of it.
 	local function commit(nextChoice: Loadout.Choice?, nextLook: Looks.Look?)
 		if nextChoice ~= nil then
+			for key, value in nextChoice :: any do
+				if value ~= (choice :: any)[key] then
+					changed[key] = value
+				end
+			end
 			choice = nextChoice
 		end
 		if nextLook ~= nil then
+			for key, value in nextLook :: any do
+				if value ~= (look :: any)[key] then
+					changed[key] = value
+				end
+			end
 			look = nextLook
 		end
 		tryingCase = nil
@@ -1007,6 +1021,17 @@ function GaragePanel.new(options: Options): Panel
 		holdUntil = 0
 		options.play("clank", 0.16, 1.9)
 		refresh()
+	end
+
+	-- Whether what the server shows has every pick still on its way.
+	local function hasTaken(loadoutCode: number, lookCode: number): boolean
+		local serverChoice, serverLook = Loadout.decode(loadoutCode) :: any, Looks.decode(lookCode) :: any
+		for key, value in changed do
+			if (serverChoice[key] or serverLook[key]) ~= value then
+				return false
+			end
+		end
+		return true
 	end
 
 	-- Puts a choice on the look (`key` is its field). A case item the player does not own is only tried on: the robot here
@@ -1274,32 +1299,20 @@ function GaragePanel.new(options: Options): Panel
 		end
 		local loadoutCode, lookCode = serverCodes()
 		if dirty then
-			if loadoutCode == Loadout.encode(choice) and lookCode == Looks.encode(look) then
+			if loadoutCode ~= nil and lookCode ~= nil and hasTaken(loadoutCode, lookCode) then
 				dirty = false
+				table.clear(changed)
 				holdUntil = now + HOLD_SECONDS
 			elseif now - dirtySince > GIVE_UP_SECONDS then
 				-- The server never took the picks, so show what it has.
 				dirty = false
+				table.clear(changed)
 				if loadoutCode ~= nil and lookCode ~= nil then
 					adopt(loadoutCode, lookCode)
 				end
 			elseif now - lastSend >= SEND_INTERVAL then
 				lastSend = now
-				options.send({
-					chassis = choice.chassis,
-					arms = choice.arms,
-					core = choice.core,
-					legs = choice.legs,
-					armor = look.armor,
-					accent = look.accent,
-					finish = look.finish,
-					crest = look.crest,
-					body = look.body,
-					glow = look.glow,
-					trail = look.trail,
-					impact = look.impact,
-					title = look.title,
-				})
+				options.send(table.clone(changed))
 			end
 		elseif now >= holdUntil and loadoutCode ~= nil and lookCode ~= nil then
 			-- Nothing of ours is waiting, so follow the server (a saved garage arriving late, for one).

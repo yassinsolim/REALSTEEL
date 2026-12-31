@@ -29,6 +29,7 @@ local Looks = require(Shared:WaitForChild("Looks"))
 local MatchFlow = require(Shared:WaitForChild("MatchFlow"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local Simulation = require(Shared:WaitForChild("Simulation"))
+local Standings = require(Shared:WaitForChild("Standings"))
 local ArenaFx = require(script.Parent:WaitForChild("ArenaFx"))
 local Bays = require(script.Parent:WaitForChild("Bays"))
 local CameraRig = require(script.Parent:WaitForChild("CameraRig"))
@@ -260,6 +261,10 @@ local function boardText(ring: RingView, name: string): string
 	local value = ring.board:GetAttribute(name)
 	return if type(value) == "string" then value else ""
 end
+local function boardNumber(ring: RingView, name: string): number
+	local value = ring.board:GetAttribute(name)
+	return if type(value) == "number" then value else 0
+end
 local function playerNumber(name: string): number
 	local value = player:GetAttribute(name)
 	return if type(value) == "number" then value else 0
@@ -363,7 +368,7 @@ local lobbyHud = LobbyHud.new(hud.gui, function()
 		menu.open(nil)
 	end
 end, function()
-	send("leave", nil)
+	send("unqueue", nil)
 end, function()
 	openScreen("rewards")
 end, function()
@@ -623,7 +628,7 @@ end
 local function displayName(userId: number): string
 	local owner = Players:GetPlayerByUserId(userId)
 	local name = if owner ~= nil then owner.DisplayName else "PLAYER"
-	return string.upper(string.sub(name, 1, 14))
+	return Standings.shortName(name, 14)
 end
 
 local function botLevelName(view: MatchView.View): string
@@ -957,6 +962,7 @@ RunService.RenderStepped:Connect(function(deltaTime: number)
 		seated = seated,
 		versus = versus,
 		rematchOpen = focus.board:GetAttribute("RematchOpen") == true,
+		rematchBy = boardNumber(focus, "RematchBy"),
 		nextUp = boardText(focus, "NextUp"),
 		queued = queued,
 	})

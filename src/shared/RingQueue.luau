@@ -218,19 +218,23 @@ local function versusUnits(queue: Queue): { { Entry } }
 	return units
 end
 
--- Who would get which of the `free` rings. `order` ranks the free rings that host practice, lowest first; without it
--- each ring's own rank does.
+-- Who would get which of the `free` rings. `order` ranks the free rings, lowest first; without it practice goes by each
+-- ring's own rank and a 1v1 by ring order.
 local function plan(queue: Queue, free: { [number]: boolean }, order: ((ring: number) -> number)?): { Placement }
 	local placements: { Placement } = {}
 	local open = table.clone(free)
 
-	-- 1v1s, in the order they became possible, to the free rings that host them in ring order.
+	-- 1v1s, in the order they became possible, each to the best free ring that hosts them.
 	for _, unit in versusUnits(queue) do
 		local ring: number? = nil
+		local ringRank = math.huge
 		for index, rule in queue.rules do
 			if open[index] and rule.versus then
-				ring = index
-				break
+				local rank = if order ~= nil then order(index) else index
+				if rank < ringRank then
+					ring = index
+					ringRank = rank
+				end
 			end
 		end
 		if ring == nil then

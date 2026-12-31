@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BotBrain = require(Shared:WaitForChild("BotBrain"))
 local FoundryLayout = require(Shared:WaitForChild("FoundryLayout"))
+local Standings = require(Shared:WaitForChild("Standings"))
 
 export type PadView = {
 	-- Call every frame. Returns the chip's line for the local player's pad, or "" when they stand on none.
@@ -41,7 +42,7 @@ local function nameOf(id: number): string
 		return "YOU"
 	end
 	local player = Players:GetPlayerByUserId(id)
-	return string.upper(string.sub(if player ~= nil then player.DisplayName else "PLAYER", 1, NAME_LENGTH))
+	return Standings.shortName(if player ~= nil then player.DisplayName else "PLAYER", NAME_LENGTH)
 end
 
 -- A label floating over a spot on the floor, `width` by `height` studs: a big line and a small one under it.

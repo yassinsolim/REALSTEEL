@@ -12,6 +12,7 @@ local HallWalk = require(ReplicatedStorage.Shared.HallWalk)
 local InputSetup = require(ReplicatedStorage.Shared.InputSetup)
 local Looks = require(ReplicatedStorage.Shared.Looks)
 local Simulation = require(ReplicatedStorage.Shared.Simulation)
+local Standings = require(ReplicatedStorage.Shared.Standings)
 local Garage = require(script.Parent.Garage)
 local Pads = require(script.Parent.Pads)
 local Records = require(script.Parent.Records)
@@ -92,7 +93,7 @@ local bayOwners: { [number]: Player? } = {}
 
 -- A bay's nameplate: the owner's name, and the title they wear (see Looks.Titles).
 local function nameplateText(player: Player): string
-	local name = string.upper(string.sub(player.DisplayName, 1, NAME_LENGTH))
+	local name = Standings.shortName(player.DisplayName, NAME_LENGTH)
 	local title = Looks.titleOf(Looks.decode(player:GetAttribute("GarageLook")))
 	return if title ~= "" then `{name}  ·  {title}` else name
 end

@@ -34,6 +34,8 @@ export type Ring = {
 	overSince: number?,
 	-- The match whose result has been reported (its reset token, see Rings), so no result counts twice.
 	reported: number,
+	-- The seats whose players have asked for a rematch of the match that is over. A 1v1 needs both.
+	rematch: { [number]: boolean },
 	-- The first seat's training keys on the last read, since when the leave key has been held (nil while it is up), and
 	-- whether that hold has already led out of the ring.
 	keys: { next: boolean, reset: boolean, toggleSince: number?, toggleFired: boolean },
@@ -119,6 +121,7 @@ function Ring.apply(self: Ring, mode: Mode, level: number, owners: { [number]: P
 	end
 	requestReset(self)
 	self.overSince = nil
+	self.rematch = {}
 end
 
 -- The same mode again: a rematch, or training reset to the marks. Like apply, it closes the books on the match before.
@@ -130,6 +133,7 @@ function Ring.restart(self: Ring)
 	dressFighters(self, if self.mode == "bot" or self.mode == "exhibition" then self.level else 0)
 	requestReset(self)
 	self.overSince = nil
+	self.rematch = {}
 end
 
 -- Seats `owners` for a session and stands them in the booths.
@@ -164,9 +168,25 @@ function Ring.update(self: Ring, now: number)
 	local over = self.world.match:GetAttribute("Phase") == MatchFlow.Phase.MatchEnd
 	if not over then
 		self.overSince = nil
+		self.rematch = {}
 	elseif self.overSince == nil then
 		self.overSince = now
 	end
+end
+
+-- A player asks for a rematch of the match that is over. Returns whether everyone it needs has asked: against a bot its
+-- one player, in a 1v1 both.
+function Ring.askRematch(self: Ring, player: Player): boolean
+	local seat = Ring.seatOf(self, player)
+	if seat ~= nil then
+		self.rematch[seat] = true
+	end
+	for owned in self.owners do
+		if not self.rematch[owned] then
+			return false
+		end
+	end
+	return seat ~= nil
 end
 
 -- Which match the ring is showing: the reset token the simulation last applied. Every match starts with a reset, so it
@@ -230,6 +250,7 @@ function Ring.new(world: WorldBuilder.RingWorld, garage: Garage.Garage, now: num
 		idleSince = now,
 		overSince = nil,
 		reported = -1,
+		rematch = {},
 		keys = { next = false, reset = false, toggleSince = nil, toggleFired = false },
 	}
 	Ring.apply(self, "idle", 0, {})

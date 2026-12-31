@@ -188,11 +188,14 @@ local function aimedDistance(level: Level, dist: number, closing: number, move: 
 	return math.max(dist - closing * level.lead * hitDelay(move) / FightConfig.SimHz, FightConfig.MinSeparation)
 end
 
-local function pressMove(into: FightSim.Input, moveId: number)
+-- Presses the button of a move. A punch this soon after the other one would be a grab (see FightSim's registerInput),
+-- which the bot only wants when it presses grab, so it stays with the punch it already pressed.
+local function pressMove(me: FightSim.Fighter, into: FightSim.Input, moveId: number)
+	local chord = FightConfig.Throw.chord
 	if moveId == FightConfig.JabMoveId then
-		into.jab = true
+		into.jab = me.straightAge >= chord
 	elseif moveId == FightConfig.StraightMoveId then
-		into.straight = true
+		into.straight = me.jabAge >= chord
 	elseif moveId == FightConfig.SnapKickMoveId then
 		into.leftKick = true
 	else
@@ -341,7 +344,7 @@ function BotBrain.input(
 					and dist <= connectDistance(jab) - 0.3
 					and hash(seed, salt + 11) < level.counter
 				then
-					into.jab = true
+					pressMove(me, into, FightConfig.JabMoveId)
 					return
 				end
 			end
@@ -362,7 +365,7 @@ function BotBrain.input(
 				end
 			end
 			if best ~= nil and ready then
-				pressMove(into, best)
+				pressMove(me, into, best)
 				return
 			end
 		end
@@ -406,7 +409,7 @@ function BotBrain.input(
 				best = FightConfig.JabMoveId
 			end
 			if best ~= nil then
-				pressMove(into, best)
+				pressMove(me, into, best)
 				return
 			end
 		end
@@ -419,10 +422,10 @@ function BotBrain.input(
 		if hash(window, salt + 41) < level.snipe then
 			local straight = myMoves[FightConfig.StraightMoveId]
 			if aimedDistance(level, dist, closing, jab) <= connectDistance(jab) - 0.3 then
-				into.jab = true
+				pressMove(me, into, FightConfig.JabMoveId)
 				return
 			elseif aimedDistance(level, dist, closing, straight) <= connectDistance(straight) - 0.3 then
-				into.straight = true
+				pressMove(me, into, FightConfig.StraightMoveId)
 				return
 			end
 		end
@@ -482,7 +485,7 @@ function BotBrain.input(
 			moveId = chooseReaching(myMoves, level, dist, 0.3, hash(epoch, salt + 202), closing)
 		end
 		if moveId ~= nil then
-			pressMove(into, moveId)
+			pressMove(me, into, moveId)
 			return
 		end
 	end

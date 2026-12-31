@@ -52,6 +52,13 @@ export type Entry = {
 	score: number,
 }
 
+-- A player's display name for a sign or a board: capitals, and at most `length` characters. It cuts between characters:
+-- half of one would make text that can't be shown, sent or saved.
+function Standings.shortName(name: string, length: number): string
+	local cut = utf8.offset(name, length + 1)
+	return string.upper(if cut ~= nil then string.sub(name, 1, cut - 1) else name)
+end
+
 function Standings.newRecord(): Record
 	local botWins: { number } = {}
 	local botLosses: { number } = {}
