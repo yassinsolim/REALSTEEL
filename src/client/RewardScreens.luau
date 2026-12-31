@@ -10,7 +10,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Cases = require(Shared:WaitForChild("Cases"))
@@ -85,6 +84,8 @@ local WHITE = Color3.new(1, 1, 1)
 
 local CASES_SIZE = Vector2.new(820, 548)
 local REWARDS_SIZE = Vector2.new(760, 520)
+-- The least room the reel needs with the result card under it: a smaller window gets both scaled down.
+local REVEAL_SIZE = Vector2.new(484, 522)
 local CARD_WIDTH = 140
 local CARD_GAP = 8
 local REEL_CARDS = 46
@@ -590,6 +591,8 @@ function RewardScreens.new(options: Options): Screens
 	reveal.Visible = false
 	reveal.ZIndex = 5
 	reveal.Parent = root
+	local revealScale = Instance.new("UIScale")
+	revealScale.Parent = reveal
 	local strip = Instance.new("Frame")
 	strip.Name = "Strip"
 	strip.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -751,13 +754,12 @@ function RewardScreens.new(options: Options): Screens
 		result.Visible = false
 		reveal.Visible = true
 		equip.Text = "EQUIP"
-		local width = strip.AbsoluteSize.X
-		-- Where the winning card's middle meets the marker, give or take a little so it never stops dead center.
-		local finalX = width / 2
-			- ((REEL_WINNER - 1) * step + CARD_WIDTH / 2)
+		-- Where the winning card's middle meets the marker, give or take a little so it never stops dead center. Measured
+		-- from the middle of the strip, so it holds when the window changes size.
+		local finalX = -((REEL_WINNER - 1) * step + CARD_WIDTH / 2)
 			+ random:NextNumber(-CARD_WIDTH * 0.35, CARD_WIDTH * 0.35)
-		local startX = width / 2 - (2 * step + CARD_WIDTH / 2)
-		reel.Position = UDim2.fromOffset(startX, 0)
+		local startX = -(2 * step + CARD_WIDTH / 2)
+		reel.Position = UDim2.new(0.5, startX, 0, 0)
 		local lastTick = 0
 		ticking = RunService.RenderStepped:Connect(function()
 			local passed = math.floor((startX - reel.Position.X.Offset) / step)
@@ -769,7 +771,7 @@ function RewardScreens.new(options: Options): Screens
 		local tween = TweenService:Create(
 			reel,
 			TweenInfo.new(REEL_SECONDS, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-			{ Position = UDim2.fromOffset(finalX, 0) }
+			{ Position = UDim2.new(0.5, finalX, 0, 0) }
 		)
 		spin = tween
 		tween.Completed:Connect(function()
@@ -1032,16 +1034,20 @@ function RewardScreens.new(options: Options): Screens
 		closeScreens(false)
 	end)
 
-	-- Fits the panels to the window.
+	-- Fits the panels and the reel to the room the screens have, which is less than the window: Roblox's top bar takes
+	-- some. The reel's backdrop still covers all of it.
 	local function fit()
-		local camera = Workspace.CurrentCamera
-		if camera == nil then
+		local size = options.gui.AbsoluteSize
+		if size.X <= 24 or size.Y <= 24 then
 			return
 		end
-		local size = camera.ViewportSize
 		casesScale.Scale = math.min(1, (size.X - 24) / CASES_SIZE.X, (size.Y - 24) / CASES_SIZE.Y)
 		rewardsScale.Scale = math.min(1, (size.X - 24) / REWARDS_SIZE.X, (size.Y - 24) / REWARDS_SIZE.Y)
+		local scale = math.min(1, size.X / REVEAL_SIZE.X, size.Y / REVEAL_SIZE.Y)
+		revealScale.Scale = scale
+		reveal.Size = UDim2.fromScale(1 / scale, 1 / scale)
 	end
+	options.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 
 	local function show(name: string)
 		current = name

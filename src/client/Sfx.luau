@@ -57,6 +57,8 @@ local AMBIENCE_ID = 6145229185
 local AMBIENCE_BASE = 0.1
 local AMBIENCE_EXCITED = 0.26
 local SURGE_COOLDOWN = 3.5
+-- Seconds a sound without a limit may take to load before it is dropped: a hit heard later than that only confuses.
+local LOAD_WAIT = 0.5
 
 local function newSound(id: number, parent: Instance): Sound
 	local sound = Instance.new("Sound")
@@ -89,7 +91,7 @@ function Sfx.new(): Sfx
 	ambience.Volume = 0
 	table.insert(toLoad, ambience)
 
-	-- Load in the background; playing a sound that has not loaded yet simply waits for it.
+	-- Load in the background; playing a sound that has not loaded yet waits for it (see Sfx.play).
 	task.spawn(function()
 		pcall(function()
 			ContentProvider:PreloadAsync(toLoad)
@@ -122,19 +124,33 @@ function Sfx.play(self: Sfx, name: string, gain: number?, pitch: number?, from: 
 	sound.Parent = self.folder
 	sound:Play()
 
+	-- How long it may sound counts from when it has loaded: until then it is silent and its length is not known.
 	local limit = kind.limit
-	if limit ~= nil then
+	local speed = math.max(sound.PlaybackSpeed, 0.1)
+	local function started()
+		if limit == nil then
+			Debris:AddItem(sound, sound.TimeLength / speed + 0.5)
+			return
+		end
 		-- Fade out over the last 0.15 s of the allowed time instead of cutting off.
 		local fade = math.min(0.15, limit / 2)
-		task.delay((limit - fade) / math.max(sound.PlaybackSpeed, 0.1), function()
+		task.delay((limit - fade) / speed, function()
 			if sound.Parent ~= nil then
 				TweenService:Create(sound, TweenInfo.new(fade), { Volume = 0 }):Play()
 			end
 		end)
-		Debris:AddItem(sound, limit / math.max(sound.PlaybackSpeed, 0.1) + 0.1)
-	else
-		Debris:AddItem(sound, sound.TimeLength / math.max(sound.PlaybackSpeed, 0.1) + 0.5)
+		Debris:AddItem(sound, limit / speed + 0.1)
 	end
+	if sound.IsLoaded then
+		started()
+		return
+	end
+	sound.Loaded:Once(started)
+	task.delay(limit or LOAD_WAIT, function()
+		if not sound.IsLoaded then
+			sound:Destroy()
+		end
+	end)
 end
 
 -- A swell of cheering, at most once in a while.
