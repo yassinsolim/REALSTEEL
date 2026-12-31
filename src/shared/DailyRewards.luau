@@ -53,6 +53,10 @@ function DailyRewards.new(): State
 	return { day = 0, streak = 0 }
 end
 
+local function finite(value: unknown): boolean
+	return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
 -- Whatever a save file says, as a valid state.
 function DailyRewards.sanitize(raw: unknown): State
 	if type(raw) ~= "table" then
@@ -61,10 +65,10 @@ function DailyRewards.sanitize(raw: unknown): State
 	local source = raw :: { [string]: unknown }
 	local day = source.day
 	local streak = source.streak
-	if type(day) ~= "number" or day ~= day or type(streak) ~= "number" or streak ~= streak then
+	if not finite(day) or not finite(streak) then
 		return DailyRewards.new()
 	end
-	return { day = math.max(0, math.floor(day)), streak = math.max(0, math.floor(streak)) }
+	return { day = math.max(0, math.floor(day :: number)), streak = math.max(0, math.floor(streak :: number)) }
 end
 
 function DailyRewards.status(state: State, today: number): Status

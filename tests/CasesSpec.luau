@@ -1,13 +1,14 @@
 --!strict
 
 -- Headless checks for the cases (Cases): the odds every case shows add up to exactly 100 and are what the draw does, the
--- pity guarantee, and that every item in a case is a cosmetic a look can wear. Run from Studio's command bar, or without
--- Studio through scripts/run-specs.ps1:
+-- pity guarantee, that every item in a case is a cosmetic a look can wear, and that the daily rewards' case can always be
+-- reached. Run from Studio's command bar, or without Studio through scripts/run-specs.ps1:
 --   local passed, failures = require(game.ReplicatedStorage.Tests.CasesSpec)()
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Cases = require(ReplicatedStorage.Shared.Cases)
+local DailyRewards = require(ReplicatedStorage.Shared.DailyRewards)
 local Looks = require(ReplicatedStorage.Shared.Looks)
 
 return function(): (number, { string })
@@ -201,6 +202,29 @@ return function(): (number, { string })
 			kept
 		)
 		check("and nothing else", next(Cases.sanitizeCounts("junk", 999)) == nil)
+	end
+
+	-- The case at the end of the daily rewards' week is reached from whatever a save file says.
+	do
+		local today = 20000
+		for _, raw in { { day = math.huge, streak = 1 }, { day = today - 1, streak = math.huge } } do
+			local state = DailyRewards.sanitize(raw)
+			local case: string? = nil
+			local paid = 0
+			for offset = 0, #DailyRewards.Cycle - 1 do
+				local reward, after = DailyRewards.claim(state, today + offset)
+				state = after
+				if reward ~= nil then
+					paid += 1
+					case = reward.case or case
+				end
+			end
+			check(
+				`a save with day {raw.day} and streak {raw.streak} still pays a whole week, its case too`,
+				paid == #DailyRewards.Cycle and Cases.get(case) ~= nil,
+				paid
+			)
+		end
 	end
 
 	return passed, failures
