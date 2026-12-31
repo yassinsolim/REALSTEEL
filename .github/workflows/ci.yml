@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: CompeyDev/setup-rokit@v0.2.2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the standalone Luau interpreter
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path .luau-bin -Force | Out-Null
+          Invoke-WebRequest -UseBasicParsing `
+            -Uri 'https://github.com/luau-lang/luau/releases/latest/download/luau-windows.zip' `
+            -OutFile .luau-bin/luau.zip
+          Expand-Archive .luau-bin/luau.zip -DestinationPath .luau-bin
+      - name: Validate (format, lint, typecheck, build)
+        shell: pwsh
+        run: |
+          $env:Path = "$env:GITHUB_WORKSPACE\.luau-bin;" + $env:Path
+          . ./scripts/dev.ps1 validate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: place
+          path: build/REALSTEEL.rbxlx
