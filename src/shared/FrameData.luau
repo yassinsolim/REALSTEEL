@@ -32,6 +32,11 @@ export type History = {
 	moveB: { number },
 	hitDoneA: { boolean },
 	hitDoneB: { boolean },
+	-- How many frames the state each fighter was in lasts when nothing cuts it short.
+	lengthA: { number },
+	lengthB: { number },
+	-- Whether hitstop was still holding both fighters after this frame, so the next one moves nobody.
+	held: { boolean },
 }
 
 export type Exchange = {
@@ -79,7 +84,19 @@ function FrameData.newHistory(size: number): History
 		moveB = table.create(size, 0),
 		hitDoneA = table.create(size, false),
 		hitDoneB = table.create(size, false),
+		lengthA = table.create(size, 0),
+		lengthB = table.create(size, 0),
+		held = table.create(size, false),
 	}
+end
+
+-- Attacks run their phases and are over on the frame after; the stuns last as long as the hit made them.
+local function stateLength(fighter: FightSim.Fighter): number
+	if fighter.state == State.Attack then
+		local move = fighter.stats.moves[fighter.moveId]
+		return move.startup + move.active + move.recovery + 1
+	end
+	return fighter.stun
 end
 
 -- Entries are keyed by frame number, so a resimulated frame overwrites what was recorded before the rollback.
@@ -94,6 +111,9 @@ function FrameData.record(history: History, frame: number, a: FightSim.Fighter, 
 	history.moveB[index] = b.moveId
 	history.hitDoneA[index] = a.hitDone
 	history.hitDoneB[index] = b.hitDone
+	history.lengthA[index] = stateLength(a)
+	history.lengthB[index] = stateLength(b)
+	history.held[index] = a.hitstop > 0 or b.hitstop > 0
 	history.latest = frame
 end
 
@@ -113,47 +133,64 @@ function FrameData.indexOf(history: History, frame: number): number?
 	return indexOf(history, frame)
 end
 
+-- True for a frame hitstop kept both fighters from moving on, which the move table does not count.
+function FrameData.isFrozen(history: History, frame: number): boolean
+	local before = indexOf(history, frame - 1)
+	return before ~= nil and history.held[before] and indexOf(history, frame) ~= nil
+end
+
 local function isStun(state: number): boolean
 	return state == State.Hitstun or state == State.Blockstun
 end
 
--- Measures how many frames sooner the attacker could act than the defender after the contact at hitFrame.
-local function measure(history: History, hitFrame: number, attacker: number): Exchange?
-	local attackerStates = if attacker == 1 then history.stateA else history.stateB
-	local defenderStates = if attacker == 1 then history.stateB else history.stateA
-	local moves = if attacker == 1 then history.moveA else history.moveB
+-- The frame a fighter could act again after `start`, or nil while it still cannot, or when what it was doing was cut
+-- short (hit again, thrown, knocked out or put back by a reset) and so says nothing about the move.
+local function freeFrame(history: History, start: number, first: boolean): number?
+	local states = if first then history.stateA else history.stateB
+	local stateFrames = if first then history.stateFrameA else history.stateFrameB
+	local lengths = if first then history.lengthA else history.lengthB
 
-	local hitIndex = indexOf(history, hitFrame)
-	if hitIndex == nil then
+	local index = indexOf(history, start)
+	if index == nil then
 		return nil
 	end
-	local attackerFree: number? = nil
-	local defenderFree: number? = nil
-	for frame = hitFrame + 1, history.latest do
-		local index = indexOf(history, frame)
+	local state, length, reached = states[index], lengths[index], stateFrames[index]
+	for frame = start + 1, history.latest do
+		index = indexOf(history, frame)
 		if index == nil then
 			return nil
 		end
-		if attackerFree == nil and FightSim.isActionable(attackerStates[index]) then
-			attackerFree = frame
+		if FightSim.isActionable(states[index]) then
+			return if reached + 1 >= length then frame else nil
 		end
-		if defenderFree == nil and FightSim.isActionable(defenderStates[index]) then
-			defenderFree = frame
+		if states[index] ~= state or stateFrames[index] < reached then
+			return nil
 		end
-		if attackerFree ~= nil and defenderFree ~= nil then
-			return {
-				attacker = attacker,
-				moveId = moves[hitIndex],
-				blocked = defenderStates[hitIndex] == State.Blockstun,
-				advantage = defenderFree - attackerFree,
-				hitFrame = hitFrame,
-			}
-		end
+		reached = stateFrames[index]
 	end
 	return nil
 end
 
--- The most recent completed exchange where one fighter's attack landed or was blocked, if any is still in history.
+-- Measures how many frames sooner the attacker could act than the defender after the contact at hitFrame.
+local function measure(history: History, hitFrame: number, attacker: number): Exchange?
+	local hitIndex = indexOf(history, hitFrame)
+	local attackerFree = freeFrame(history, hitFrame, attacker == 1)
+	local defenderFree = freeFrame(history, hitFrame, attacker ~= 1)
+	if hitIndex == nil or attackerFree == nil or defenderFree == nil then
+		return nil
+	end
+	local moves = if attacker == 1 then history.moveA else history.moveB
+	local defenderStates = if attacker == 1 then history.stateB else history.stateA
+	return {
+		attacker = attacker,
+		moveId = moves[hitIndex],
+		blocked = defenderStates[hitIndex] == State.Blockstun,
+		advantage = defenderFree - attackerFree,
+		hitFrame = hitFrame,
+	}
+end
+
+-- The most recent exchange both fighters played out where one's attack landed or was blocked, if any is still in history.
 function FrameData.lastExchange(history: History): Exchange?
 	for frame = history.latest, history.latest - history.size + 2, -1 do
 		local index = indexOf(history, frame)

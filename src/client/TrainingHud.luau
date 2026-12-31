@@ -204,6 +204,7 @@ function TrainingHud.new(parent: ScreenGui, onToggleDetail: () -> ()): TrainingH
 	local lastMoveId = 0
 	local exchange: FrameData.Exchange? = nil
 	local lastExchangeCheck = 0
+	local lastHistory: FrameData.History? = nil
 
 	return {
 		setDetail = function(visible: boolean)
@@ -215,6 +216,16 @@ function TrainingHud.new(parent: ScreenGui, onToggleDetail: () -> ()): TrainingH
 			meter.Visible = args.training and detail
 			if not args.training then
 				return
+			end
+			-- A new seat brings a new history: what the last one's readouts said is over.
+			if args.history ~= lastHistory then
+				lastHistory = args.history
+				lastMoveId = 0
+				exchange = nil
+				lastExchangeCheck = 0
+			end
+			if args.me.moveId ~= 0 then
+				lastMoveId = args.me.moveId
 			end
 			local dummy = DUMMY_NAMES[args.dummyMode + 1] or "?"
 			pill.Text = if args.compact
@@ -228,9 +239,6 @@ function TrainingHud.new(parent: ScreenGui, onToggleDetail: () -> ()): TrainingH
 			end
 
 			local now = os.clock()
-			if args.me.moveId ~= 0 then
-				lastMoveId = args.me.moveId
-			end
 			if now - lastExchangeCheck > 0.1 then
 				lastExchangeCheck = now
 				exchange = FrameData.lastExchange(args.history)
@@ -306,8 +314,13 @@ function TrainingHud.new(parent: ScreenGui, onToggleDetail: () -> ()): TrainingH
 				local stateFrames = if useA then history.stateFrameA else history.stateFrameB
 				-- The top row is always the player, whichever slot that is.
 				local rowMoves = (if row == 1 then args.me else args.foe).stats.moves
-				for index = 1, CELLS do
-					local frame = history.latest - (CELLS - index)
+				-- Frames frozen by hitstop are left out, so what a move shows is what its data says.
+				local frame = history.latest + 1
+				for index = CELLS, 1, -1 do
+					frame -= 1
+					while FrameData.isFrozen(history, frame) do
+						frame -= 1
+					end
 					local entry = FrameData.indexOf(history, frame)
 					local kind = "idle"
 					if entry ~= nil then

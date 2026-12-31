@@ -22,6 +22,8 @@ export type Animator = {
 	blendDuration: number,
 	walkPhase: number,
 	idleTime: number,
+	-- How far into being thrown the robot last was.
+	thrownFrame: number,
 	-- Knocked out by a throw: the robot stays where the slam left it instead of playing the knockdown.
 	downFromThrow: boolean,
 }
@@ -72,6 +74,7 @@ function RobotAnimator.new(rig: RobotSkeleton.Rig, clips: { [string]: RobotSkele
 		blendDuration = 0,
 		walkPhase = 0,
 		idleTime = 0,
+		thrownFrame = 0,
 		downFromThrow = false,
 	}
 end
@@ -126,8 +129,13 @@ function RobotAnimator.update(
 	if state ~= FightSim.State.KO then
 		self.downFromThrow = false
 	end
+	if state == FightSim.State.Thrown then
+		self.thrownFrame = fighter.stateFrame
+	end
 	if state == FightSim.State.KO then
-		if self.clipKey == "Thrown" or self.downFromThrow then
+		-- Past the slam it was already getting up, so what knocked it out was a strike.
+		local slammed = self.clipKey == "Thrown" and self.thrownFrame <= FightConfig.Throw.slam
+		if slammed or self.downFromThrow then
 			-- Slammed to the canvas for good: it stays down where it landed.
 			self.downFromThrow = true
 			key = "Thrown"

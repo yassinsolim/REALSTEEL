@@ -19,7 +19,7 @@ local Sfx = require(script.Parent:WaitForChild("Sfx"))
 type Snapshot = {
 	hitstop: number,
 	state: number,
-	hp: number,
+	stateFrame: number,
 }
 
 export type Effects = {
@@ -28,9 +28,9 @@ export type Effects = {
 	previous: { [number]: Snapshot },
 	lastImpact: { [number]: number },
 	lastSwing: { [number]: number },
-	-- When each fighter last had a guard break, a catch, a slam or a broken throw, so a rollback replaying one does not
-	-- set it off twice.
-	lastSpecial: { [number]: number },
+	-- When each fighter last had each of a guard break, a catch, a slam or a broken throw, so a rollback replaying one
+	-- does not set it off twice.
+	lastSpecial: { [number]: { [string]: number } },
 	-- One trail per striking limb, per fighter slot.
 	trails: { [number]: { [string]: Trail } },
 	-- Camera shake in studs, decaying every frame.
@@ -85,7 +85,7 @@ function Effects.new(sfx: Sfx.Sfx): Effects
 		previous = {},
 		lastImpact = {},
 		lastSwing = {},
-		lastSpecial = {},
+		lastSpecial = { {}, {} },
 		trails = {},
 		shake = 0,
 		flash = 0,
@@ -510,6 +510,19 @@ local function onSpecial(
 	end
 end
 
+-- Whether the fighter entered `state` since the last render frame. A chained attack or dash spends a single frame idle
+-- in between, which a slow frame rate skips, so going from past `spent` back into the first `startup` frames counts too.
+local function began(
+	fighter: FightSim.Fighter,
+	previous: Snapshot,
+	state: number,
+	startup: number,
+	spent: number
+): boolean
+	return fighter.state == state
+		and (previous.state ~= state or (previous.stateFrame > spent and fighter.stateFrame <= startup))
+end
+
 -- Call once per render frame, after both fighters' views are updated. Returns the camera shake amplitude in studs.
 function Effects.update(
 	self: Effects,
@@ -534,7 +547,8 @@ function Effects.update(
 				self.lastImpact[slot] = now
 				onImpact(self, fighter, fighters[other], views[slot], views[other], self.styles[other])
 			end
-			if fighter.state == FightSim.State.Dash and previous.state ~= FightSim.State.Dash then
+			local dash = fighter.stats.dash
+			if began(fighter, previous, FightSim.State.Dash, dash.startup, dash.startup + dash.travel) then
 				dust(self, FighterView.groundPoint(views[slot]))
 				Sfx.play(self.sfx, "whoosh", 0.6, 0.8)
 			end
@@ -544,7 +558,11 @@ function Effects.update(
 				special = "break"
 			elseif fighter.state == FightSim.State.Thrown and previous.state ~= FightSim.State.Thrown then
 				special = "catch"
-			elseif fighter.state == FightSim.State.Thrown and fighter.hp < previous.hp then
+			elseif
+				fighter.state == FightSim.State.Thrown
+				and previous.stateFrame < FightConfig.Throw.slam
+				and fighter.stateFrame >= FightConfig.Throw.slam
+			then
 				special = "slam"
 			elseif
 				slot == 1
@@ -553,16 +571,16 @@ function Effects.update(
 			then
 				special = "escape"
 			end
-			if special ~= nil and now - (self.lastSpecial[slot] or -1) > SPECIAL_COOLDOWN then
-				self.lastSpecial[slot] = now
+			local lastSpecial = self.lastSpecial[slot]
+			if special ~= nil and now - (lastSpecial[special] or -1) > SPECIAL_COOLDOWN then
+				lastSpecial[special] = now
 				onSpecial(self, special, fighter, fighters[other], views[slot], views[other])
 			end
 			-- A swing starts: the whoosh is timed so its swell peaks as the strike lands.
 			local move = fighter.stats.moves[fighter.moveId]
 			if
-				fighter.state == FightSim.State.Attack
-				and previous.state ~= FightSim.State.Attack
-				and move ~= nil
+				move ~= nil
+				and began(fighter, previous, FightSim.State.Attack, move.startup, move.startup + move.active)
 				and now - (self.lastSwing[slot] or -1) > SWING_COOLDOWN
 			then
 				self.lastSwing[slot] = now
@@ -575,7 +593,7 @@ function Effects.update(
 				)
 			end
 		end
-		self.previous[slot] = { hitstop = fighter.hitstop, state = fighter.state, hp = fighter.hp }
+		self.previous[slot] = { hitstop = fighter.hitstop, state = fighter.state, stateFrame = fighter.stateFrame }
 
 		-- A trail follows the striking limb from just before the hit to just after it.
 		local wanted: string? = nil
