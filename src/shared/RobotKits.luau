@@ -19,9 +19,9 @@ local kits: { [string]: { Piece } } = {
 			joint = "Head",
 			role = "Dark",
 			shape = "cyl",
-			center = Vector3.new(0.485, 6.79, 0.1),
-			size = Vector3.new(0.12, 0.945, 0.12),
-			rot = Vector3.new(29.82, 90, 0),
+			center = Vector3.new(0.393, 6.63, 0.1),
+			size = Vector3.new(0.12, 1.314, 0.12),
+			rot = Vector3.new(29.804, 90, 0),
 		},
 		{
 			joint = "Head",
@@ -35,9 +35,9 @@ local kits: { [string]: { Piece } } = {
 			joint = "Head",
 			role = "Dark",
 			shape = "cyl",
-			center = Vector3.new(-0.485, 6.79, 0.1),
-			size = Vector3.new(0.12, 0.945, 0.12),
-			rot = Vector3.new(29.82, -90, 0),
+			center = Vector3.new(-0.393, 6.63, 0.1),
+			size = Vector3.new(0.12, 1.314, 0.12),
+			rot = Vector3.new(29.804, -90, 0),
 		},
 		{
 			joint = "Head",
@@ -53,8 +53,8 @@ local kits: { [string]: { Piece } } = {
 			joint = "Head",
 			role = "Trim",
 			shape = "cyl",
-			center = Vector3.new(0, 6.38, 0.08),
-			size = Vector3.new(0.92, 0.16, 0.92),
+			center = Vector3.new(0, 6.3, 0.08),
+			size = Vector3.new(0.92, 0.32, 0.92),
 			rot = Vector3.new(0, 0, 0),
 		},
 		{
@@ -87,7 +87,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(-0.361, 6.66, -0.037),
 			size = Vector3.new(0.16, 0.46, 0.16),
-			rot = Vector3.new(-3.708, 0, -11.413),
+			rot = Vector3.new(-3.708, 0, 11.413),
 		},
 		{
 			joint = "Head",
@@ -103,7 +103,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(-0.223, 6.66, 0.387),
 			size = Vector3.new(0.16, 0.46, 0.16),
-			rot = Vector3.new(9.708, 0, -7.053),
+			rot = Vector3.new(9.708, 0, 7.053),
 		},
 		{
 			joint = "Head",
@@ -119,7 +119,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0.223, 6.66, 0.387),
 			size = Vector3.new(0.16, 0.46, 0.16),
-			rot = Vector3.new(9.708, 0, 7.053),
+			rot = Vector3.new(9.708, 0, -7.053),
 		},
 		{
 			joint = "Head",
@@ -135,7 +135,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0.361, 6.66, -0.037),
 			size = Vector3.new(0.16, 0.46, 0.16),
-			rot = Vector3.new(-3.708, 0, 11.413),
+			rot = Vector3.new(-3.708, 0, -11.413),
 		},
 		{
 			joint = "Head",
@@ -163,6 +163,14 @@ local kits: { [string]: { Piece } } = {
 			size = Vector3.new(0.2, 0.1, 1.18),
 			rot = Vector3.new(0, 0, 0),
 		},
+		{
+			joint = "Head",
+			role = "Dark",
+			shape = "box",
+			center = Vector3.new(0, 6.24, 0.04),
+			size = Vector3.new(0.14, 0.32, 0.84),
+			rot = Vector3.new(0, 0, 0),
+		},
 	},
 	CrestHalo = {
 		{
@@ -177,8 +185,8 @@ local kits: { [string]: { Piece } } = {
 			joint = "Head",
 			role = "Dark",
 			shape = "cyl",
-			center = Vector3.new(0, 6.72, 0.05),
-			size = Vector3.new(0.12, 0.68, 0.12),
+			center = Vector3.new(0, 6.57, 0.05),
+			size = Vector3.new(0.12, 0.98, 0.12),
 			rot = Vector3.new(0, 0, 0),
 		},
 	},
@@ -187,8 +195,8 @@ local kits: { [string]: { Piece } } = {
 			joint = "Head",
 			role = "Armor",
 			shape = "box",
-			center = Vector3.new(0.46, 6.66, 0.02),
-			size = Vector3.new(0.24, 0.8, 0.28),
+			center = Vector3.new(0.414, 6.517, 0.02),
+			size = Vector3.new(0.24, 1.1, 0.28),
 			rot = Vector3.new(0, 0, -18),
 		},
 		{
@@ -203,8 +211,8 @@ local kits: { [string]: { Piece } } = {
 			joint = "Head",
 			role = "Armor",
 			shape = "box",
-			center = Vector3.new(-0.46, 6.66, 0.02),
-			size = Vector3.new(0.24, 0.8, 0.28),
+			center = Vector3.new(-0.414, 6.517, 0.02),
+			size = Vector3.new(0.24, 1.1, 0.28),
 			rot = Vector3.new(0, 0, 18),
 		},
 		{
@@ -219,11 +227,19 @@ local kits: { [string]: { Piece } } = {
 	CrestMohawk = {
 		{
 			joint = "Head",
+			role = "Dark",
+			shape = "box",
+			center = Vector3.new(0, 6.24, 0.04),
+			size = Vector3.new(0.14, 0.32, 0.84),
+			rot = Vector3.new(0, 0, 0),
+		},
+		{
+			joint = "Head",
 			role = "Armor",
 			shape = "box",
 			center = Vector3.new(0, 6.57, -0.3),
 			size = Vector3.new(0.16, 0.46, 0.26),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 		{
 			joint = "Head",
@@ -231,7 +247,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0, 6.59, -0.44),
 			size = Vector3.new(0.1, 0.368, 0.04),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 		{
 			joint = "Head",
@@ -239,7 +255,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0, 6.65, -0.06),
 			size = Vector3.new(0.16, 0.62, 0.26),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 		{
 			joint = "Head",
@@ -247,7 +263,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0, 6.67, -0.2),
 			size = Vector3.new(0.1, 0.496, 0.04),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 		{
 			joint = "Head",
@@ -255,7 +271,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0, 6.68, 0.18),
 			size = Vector3.new(0.16, 0.68, 0.26),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 		{
 			joint = "Head",
@@ -263,7 +279,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0, 6.7, 0.04),
 			size = Vector3.new(0.1, 0.544, 0.04),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 		{
 			joint = "Head",
@@ -271,7 +287,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0, 6.61, 0.42),
 			size = Vector3.new(0.16, 0.54, 0.26),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 		{
 			joint = "Head",
@@ -279,7 +295,7 @@ local kits: { [string]: { Piece } } = {
 			shape = "box",
 			center = Vector3.new(0, 6.63, 0.28),
 			size = Vector3.new(0.1, 0.432, 0.04),
-			rot = Vector3.new(-24, 0, 0),
+			rot = Vector3.new(24, 0, 0),
 		},
 	},
 }

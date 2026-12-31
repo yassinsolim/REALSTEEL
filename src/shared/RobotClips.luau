@@ -469,7 +469,7 @@ return {
 			},
 		},
 		KoBuckle = {
-			pos = Vector3.new(0, -0.95, 0.95),
+			pos = Vector3.new(0, -0.5294, 0.95),
 			rot = {
 				Chest = Vector3.new(24, 0, 6),
 				FootL = Vector3.new(26, 0, 0),

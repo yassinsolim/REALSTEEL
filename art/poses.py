@@ -250,7 +250,6 @@ BLOCK_RECOIL = tweak(
 
 KO_BUCKLE = tweak(
     HIT_HEAVY_PEAK,
-    ground=False,
     pos=(0, -0.95, 0.95),
     Pelvis=(22, -4, 0),
     Chest=(24, 0, 6),

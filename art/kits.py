@@ -75,41 +75,45 @@ class Kit:
 
 
 def crests():
+    # The frames' heads end anywhere from y 6.2 (RAZOR, BASTION) to 6.6 (LANCE), so every crest is rooted down at about
+    # 6.1: on a tall head the root is out of sight, and on a low one nothing hovers.
     fin = Kit("CrestFin")
     fin.box("Head", "Armor", (0, 6.78, 0.1), (0.16, 0.8, 1.15))
     fin.box("Head", "Trim", (0, 7.2, 0.1), (0.2, 0.1, 1.18))
+    fin.box("Head", "Dark", (0, 6.24, 0.04), (0.14, 0.32, 0.84))
 
     antenna = Kit("CrestAntenna")
     for sign in (1, -1):
-        antenna.rod("Head", "Dark", (0.25 * sign, 6.38, 0.1), (0.72 * sign, 7.2, 0.1), 0.12)
+        antenna.rod("Head", "Dark", (0.067 * sign, 6.06, 0.1), (0.72 * sign, 7.2, 0.1), 0.12)
         antenna.ball("Head", "Glow", (0.72 * sign, 7.26, 0.1), 0.26)
 
     horns = Kit("CrestHorns")
     for sign in (1, -1):
-        horns.box("Head", "Armor", (0.46 * sign, 6.66, 0.02), (0.24, 0.8, 0.28), (0, 0, -18 * sign))
+        horns.box("Head", "Armor", (0.414 * sign, 6.517, 0.02), (0.24, 1.1, 0.28), (0, 0, -18 * sign))
         horns.box("Head", "Trim", (0.6 * sign, 7.08, 0.02), (0.2, 0.2, 0.24), (0, 0, -18 * sign))
 
     halo = Kit("CrestHalo")
     halo.cyl("Head", "Glow", (0, 7.1, 0.05), 1.6, 0.08)
-    halo.rod("Head", "Dark", (0, 6.38, 0.05), (0, 7.06, 0.05), 0.12)
+    halo.rod("Head", "Dark", (0, 6.08, 0.05), (0, 7.06, 0.05), 0.12)
 
     # Bought with coins (see Shop.luau).
     crown = Kit("CrestCrown")
-    crown.cyl("Head", "Trim", (0, 6.38, 0.08), 0.92, 0.16)
+    crown.cyl("Head", "Trim", (0, 6.3, 0.08), 0.92, 0.32)
     crown.cyl("Head", "Dark", (0, 6.48, 0.08), 0.78, 0.06)
     for index in range(5):
         # Five points around the band, one at the front, each leaning out a little and tipped with a gem.
         angle = math.pi / 2 + 2 * math.pi * index / 5
         x = 0.38 * math.cos(angle)
         z = 0.08 - 0.38 * math.sin(angle)
-        crown.box("Head", "Trim", (x, 6.66, z), (0.16, 0.46, 0.16), (-12 * math.sin(angle), 0, 12 * math.cos(angle)))
+        crown.box("Head", "Trim", (x, 6.66, z), (0.16, 0.46, 0.16), (-12 * math.sin(angle), 0, -12 * math.cos(angle)))
         crown.ball("Head", "Glow", (1.12 * x, 6.94, 0.08 + 1.12 * (z - 0.08)), 0.16)
 
     mohawk = Kit("CrestMohawk")
+    mohawk.box("Head", "Dark", (0, 6.24, 0.04), (0.14, 0.32, 0.84))
     for z, height in ((-0.3, 0.46), (-0.06, 0.62), (0.18, 0.68), (0.42, 0.54)):
         # Blades front to back, swept back, a glowing edge along each.
-        mohawk.box("Head", "Armor", (0, 6.34 + height / 2, z), (0.16, height, 0.26), (-24, 0, 0))
-        mohawk.box("Head", "Glow", (0, 6.36 + height / 2, z - 0.14), (0.1, height * 0.8, 0.04), (-24, 0, 0))
+        mohawk.box("Head", "Armor", (0, 6.34 + height / 2, z), (0.16, height, 0.26), (24, 0, 0))
+        mohawk.box("Head", "Glow", (0, 6.36 + height / 2, z - 0.14), (0.1, height * 0.8, 0.04), (24, 0, 0))
 
 
 def build():
